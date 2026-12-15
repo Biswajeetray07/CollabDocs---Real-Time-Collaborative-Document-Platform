@@ -125,6 +125,25 @@ export const envSchema = z.object({
 
       return [...new Set(origins)];
     }),
+
+  // SEC-01: auth route rate limiting. On unless explicitly "false" (the test setup turns it
+  // off so suites that call the auth routes repeatedly are not throttled). Anything other
+  // than "true"/"false" fails validation, so a typo cannot silently disable it.
+  RATE_LIMIT_ENABLED: z
+    .enum(["true", "false"], { message: 'RATE_LIMIT_ENABLED must be "true" or "false"' })
+    .default("true")
+    .transform((value) => value === "true"),
+
+  // SEC-01/SEC-07: number of reverse-proxy hops in front of the API, passed to Express
+  // `trust proxy` so req.ip (rate-limit keys, Session.ipAddress) is the real client address.
+  // Unset: proxies are not trusted (correct when clients connect directly). Behind a proxy,
+  // leaving it unset makes every client share the proxy's address and its rate limits.
+  TRUST_PROXY: z.coerce
+    .number({ message: "TRUST_PROXY must be a whole number of proxy hops" })
+    .int("TRUST_PROXY must be a whole number of proxy hops")
+    .min(0, "TRUST_PROXY must be 0 or more")
+    .max(10, "TRUST_PROXY must be at most 10")
+    .optional(),
 }).superRefine((config, ctx) => {
   // SEC-09: each token type must have its own secret, otherwise a token issued for one
   // purpose (e.g. a 7-day refresh token) verifies as another (e.g. an access token).

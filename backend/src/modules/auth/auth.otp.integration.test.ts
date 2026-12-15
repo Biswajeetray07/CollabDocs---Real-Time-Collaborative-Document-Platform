@@ -4,6 +4,7 @@ import { prisma } from "../../lib/prisma.js";
 import { env } from "../../config/env.js";
 import { assertTestDatabaseSafety } from "../../test/assert-test-database.js";
 import { AuthService } from "./auth.service.js";
+import { OTP_RESEND_COOLDOWN_MS } from "./auth.repository.js";
 import { emailService } from "../../service/email/email.service.js";
 import { hashOTP } from "../../lib/otp.js";
 import { comparePassword } from "../../lib/password.js";
@@ -103,6 +104,16 @@ async function unconsumedVerifications(userId: string) {
 
 async function unconsumedResets(userId: string) {
   return prisma.passwordReset.findMany({ where: { userId, consumedAt: null } });
+}
+
+/** SEC-01: backdates a code's sentAt past the resend cooldown, so a reissue may rotate it. */
+async function stepPastResendCooldown(kind: "verification" | "reset", id: string): Promise<void> {
+  const sentAt = new Date(Date.now() - OTP_RESEND_COOLDOWN_MS - 1000);
+  if (kind === "verification") {
+    await prisma.emailVerification.update({ where: { id }, data: { sentAt } });
+  } else {
+    await prisma.passwordReset.update({ where: { id }, data: { sentAt } });
+  }
 }
 
 // ─── Lifecycle ───────────────────────────────────────────────────────────────
@@ -238,6 +249,7 @@ describe("OTP brute-force protection — email verification (real PostgreSQL)", 
       ).rejects.toThrow(INVALID);
     }
 
+    await stepPastResendCooldown("verification", original.id);
     await service.resendVerification({ email: user.email });
     const secondOtp = lastSentOtp(mockEmail.sendVerificationOTP);
     expect(mockEmail.sendVerificationOTP).toHaveBeenCalledTimes(2);
@@ -320,6 +332,27 @@ describe("OTP brute-force protection — email verification (real PostgreSQL)", 
       hashOTP(c[2], "email-verification"),
     );
     expect(sentHashes).toContain(active[0].otpHash);
+  });
+
+  it("neither rotates nor emails a code reissued within the resend cooldown (SEC-01)", async () => {
+    const user = await createUser(false);
+    const first = await service.resendVerification({ email: user.email });
+    const otp = lastSentOtp(mockEmail.sendVerificationOTP);
+    const [before] = await unconsumedVerifications(user.id);
+
+    const second = await service.resendVerification({ email: user.email });
+
+    expect(second).toEqual(first);
+    expect(mockEmail.sendVerificationOTP).toHaveBeenCalledTimes(1);
+    const after = await unconsumedVerifications(user.id);
+    expect(after).toHaveLength(1);
+    expect(after[0].id).toBe(before.id);
+    expect(after[0].otpHash).toBe(before.otpHash);
+    expect(after[0].sentAt).toEqual(before.sentAt);
+    expect(after[0].expiresAt).toEqual(before.expiresAt);
+
+    // The code already sent keeps working
+    await expect(service.verifyEmail({ email: user.email, otp })).resolves.toBeDefined();
   });
 
   it("rejects an expired code without counting an attempt", async () => {
@@ -434,6 +467,7 @@ describe("OTP brute-force protection — password reset (real PostgreSQL)", { ti
       ).rejects.toThrow(INVALID);
     }
 
+    await stepPastResendCooldown("reset", original.id);
     await service.forgotPassword({ email: user.email });
     const secondOtp = lastSentOtp(mockEmail.sendPasswordResetOTP);
     const rotated = await unconsumedResets(user.id);
@@ -473,6 +507,29 @@ describe("OTP brute-force protection — password reset (real PostgreSQL)", { ti
       hashOTP(c[2], "password-reset"),
     );
     expect(sentHashes).toContain(active[0].otpHash);
+  });
+
+  it("neither rotates nor emails a code reissued within the resend cooldown (SEC-01)", async () => {
+    const user = await createUser(true);
+    const first = await service.forgotPassword({ email: user.email });
+    const otp = lastSentOtp(mockEmail.sendPasswordResetOTP);
+    const [before] = await unconsumedResets(user.id);
+
+    const second = await service.forgotPassword({ email: user.email });
+
+    expect(second).toEqual(first);
+    expect(mockEmail.sendPasswordResetOTP).toHaveBeenCalledTimes(1);
+    const after = await unconsumedResets(user.id);
+    expect(after).toHaveLength(1);
+    expect(after[0].id).toBe(before.id);
+    expect(after[0].otpHash).toBe(before.otpHash);
+    expect(after[0].sentAt).toEqual(before.sentAt);
+    expect(after[0].expiresAt).toEqual(before.expiresAt);
+
+    // The code already sent keeps working
+    await expect(
+      service.resetPassword({ email: user.email, otp, newPassword: NEW_PASSWORD }),
+    ).resolves.toBeDefined();
   });
 
   it("rejects an expired code without counting an attempt", async () => {

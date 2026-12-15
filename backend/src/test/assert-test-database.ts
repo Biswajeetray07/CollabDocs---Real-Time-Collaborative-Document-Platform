@@ -12,10 +12,13 @@ import { env } from "../config/env.js";
  * Only the dedicated Neon `test` branch: the development branch was removed from this list
  * (TEST-10), so integration tests can no longer delete or create data in dev. Point
  * TEST_DATABASE_URL at this branch (see .env.example).
+ *
+ * The `test` branch was recreated on 2026-12-16 (the previous one, ep-orange-tree-aytkynm8,
+ * no longer exists); its compute is ep-proud-wildflower-ayc5w0wb. It must never expire.
  */
 const VERIFIED_REMOTE_TEST_HOSTS = new Set([
-  "ep-orange-tree-aytkynm8-pooler.c-5.us-east-2.aws.neon.tech",
-  "ep-orange-tree-aytkynm8.c-5.us-east-2.aws.neon.tech",
+  "ep-proud-wildflower-ayc5w0wb-pooler.c-5.us-east-2.aws.neon.tech",
+  "ep-proud-wildflower-ayc5w0wb.c-5.us-east-2.aws.neon.tech",
 ]);
 const VERIFIED_REMOTE_DB_NAME = "/neondb";
 

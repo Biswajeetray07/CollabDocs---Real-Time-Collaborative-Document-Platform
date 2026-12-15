@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import { ZodError } from "zod";
-import { AppError } from "../errors/app.error.js";
+import { AppError, TooManyRequestsError } from "../errors/app.error.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { env } from "../config/env.js";
 import { logger } from "../lib/logger.js";
@@ -161,6 +161,10 @@ export const errorHandler = (
 ): void => {
   // Case 1: Known operational AppError (BadRequestError, UnauthorizedError, ConflictError, etc.)
   if (err instanceof AppError) {
+    // SEC-01: tell rate-limited clients when they may retry
+    if (err instanceof TooManyRequestsError) {
+      res.set("Retry-After", String(err.retryAfterSeconds));
+    }
     res.status(err.statusCode).json({
       success: false,
       error: {
