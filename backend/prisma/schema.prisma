@@ -1,0 +1,376 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id              String          @id @default(uuid())
+  email           String          @unique
+  passwordHash    String
+  name            String?
+  isEmailVerified Boolean         @default(false)
+  verifiedAt      DateTime?
+  // Incremented on every "revoke all sessions" event; access tokens carrying an older `tv` are rejected.
+  tokenVersion    Int             @default(0)
+  passwordResets  PasswordReset[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  verifications           EmailVerification[]
+  sessions                Session[]
+  workspaceMemberships    WorkspaceMembership[]
+  folders                 Folder[]
+  documents               Document[]
+  documentAccess          DocumentAccess[]
+  sharedDocumentAccesses  DocumentAccess[]         @relation("DocumentAccessSharedBy")
+  lastModifiedDocumentAccesses DocumentAccess[]    @relation("DocumentAccessLastModifiedBy")
+  documentVersions        DocumentVersion[]
+  notificationsReceived   Notification[]           @relation("NotificationRecipient")
+  notificationsTriggered  Notification[]           @relation("NotificationActor")
+  comments                Comment[]
+  invitationsSent         WorkspaceInvitation[]    @relation("WorkspaceInvitationsSent")
+  invitationsReceived     WorkspaceInvitation[]    @relation("WorkspaceInvitationsReceived")
+  chatMessagesSent        WorkspaceChatMessage[]   @relation("ChatMessageSender")
+  workspaceChatReadStates WorkspaceChatReadState[]
+
+  @@map("users")
+}
+
+model EmailVerification {
+  id          String    @id @default(uuid())
+  userId      String
+  otpHash     String
+  expiresAt   DateTime
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  consumedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("email_verifications")
+}
+
+model Session {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  userAgent String?
+  ipAddress String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  // Supports the periodic retention cleanup (DELETE ... WHERE "expiresAt" < cutoff).
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model PasswordReset {
+  id          String    @id @default(uuid())
+  userId      String
+  otpHash     String
+  expiresAt   DateTime
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  consumedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_resets")
+}
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  EDITOR
+  VIEWER
+}
+
+model Workspace {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships   WorkspaceMembership[]
+  folders       Folder[]
+  documents     Document[]
+  notifications Notification[]
+  invitations   WorkspaceInvitation[]
+  chat          WorkspaceChat?
+
+  @@map("workspaces")
+}
+
+model WorkspaceMembership {
+  id          String        @id @default(uuid())
+  workspaceId String
+  userId      String
+  role        WorkspaceRole @default(VIEWER)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+  @@map("workspace_memberships")
+}
+
+enum WorkspaceInvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+  EXPIRED
+}
+
+model WorkspaceInvitation {
+  id           String                    @id @default(uuid())
+  workspaceId  String
+  inviterId    String
+  // Null until the invited email belongs to a registered account (set at creation or acceptance).
+  inviteeId    String?
+  // Normalized (trimmed, lowercased) email the invitation is addressed to; the invitation's identity.
+  inviteeEmail String
+  role         WorkspaceRole
+  status       WorkspaceInvitationStatus @default(PENDING)
+  expiresAt    DateTime
+  createdAt    DateTime                  @default(now())
+  updatedAt    DateTime                  @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  inviter   User      @relation("WorkspaceInvitationsSent", fields: [inviterId], references: [id], onDelete: Cascade)
+  invitee   User?     @relation("WorkspaceInvitationsReceived", fields: [inviteeId], references: [id], onDelete: Cascade)
+
+  @@index([inviteeId, status])
+  @@index([inviteeEmail, status])
+  @@index([workspaceId, status])
+  @@map("workspace_invitations")
+}
+
+model Folder {
+  id             String   @id @default(uuid())
+  workspaceId    String
+  parentFolderId String?
+  name           String
+  createdById    String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  workspace    Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  parentFolder Folder?    @relation("FolderHierarchy", fields: [parentFolderId], references: [id], onDelete: Cascade)
+  subfolders   Folder[]   @relation("FolderHierarchy")
+  createdBy    User       @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  documents    Document[]
+
+  @@index([workspaceId])
+  @@index([parentFolderId])
+  @@index([createdById])
+  @@map("folders")
+}
+
+model Document {
+  id          String   @id @default(uuid())
+  workspaceId String
+  folderId    String?
+  name        String
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace                Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  folder                   Folder?                @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  createdBy                User                   @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  accessOverrides          DocumentAccess[]
+  content                  DocumentContent?
+  versions                 DocumentVersion[]
+  notifications            Notification[]
+  referencedInChatMessages WorkspaceChatMessage[]
+
+  @@index([workspaceId])
+  @@index([folderId])
+  @@index([createdById])
+  @@map("documents")
+}
+
+model DocumentContent {
+  id         String   @id @default(uuid())
+  documentId String   @unique
+  content    Json
+  revision   Int      @default(1)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@map("document_contents")
+}
+
+enum DocumentRole {
+  VIEWER
+  COMMENTER
+  EDITOR
+}
+
+model DocumentAccess {
+  id         String       @id @default(uuid())
+  documentId String
+  userId     String
+  role       DocumentRole
+  sharedById String?
+  // Actor who most recently changed this override's role; null if never modified
+  // (including every override that predates this column).
+  lastModifiedById String?
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  document       Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sharedBy       User?    @relation("DocumentAccessSharedBy", fields: [sharedById], references: [id], onDelete: SetNull)
+  lastModifiedBy User?    @relation("DocumentAccessLastModifiedBy", fields: [lastModifiedById], references: [id], onDelete: SetNull)
+
+  @@unique([documentId, userId])
+  @@index([userId])
+  @@index([sharedById])
+  @@index([lastModifiedById])
+  @@map("document_access")
+}
+
+model DocumentVersion {
+  id            String   @id @default(uuid())
+  documentId    String
+  versionNumber Int
+  content       Json
+  createdById   String?
+  createdAt     DateTime @default(now())
+
+  document  Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  createdBy User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([documentId, versionNumber])
+  @@index([documentId, createdAt])
+  @@index([createdById])
+  @@map("document_versions")
+}
+
+enum NotificationEventType {
+  DOCUMENT_ACCESS_OVERRIDE_CREATED
+  DOCUMENT_ACCESS_OVERRIDE_CHANGED
+  DOCUMENT_ACCESS_OVERRIDE_REMOVED
+  WORKSPACE_ROLE_CHANGED
+  WORKSPACE_INVITATION_RECEIVED
+}
+
+model Notification {
+  id          String                @id @default(uuid())
+  eventType   NotificationEventType
+  recipientId String
+  actorId     String?
+  workspaceId String?
+  documentId  String?
+  data        Json
+  readAt      DateTime?
+  createdAt   DateTime              @default(now())
+
+  recipient User       @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor     User?      @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  document  Document?  @relation(fields: [documentId], references: [id], onDelete: SetNull)
+
+  @@index([recipientId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([recipientId, readAt])
+  @@map("notifications")
+}
+
+enum CommentTargetType {
+  DOCUMENT
+}
+
+model Comment {
+  id         String            @id @default(uuid())
+  content    String
+  authorId   String
+  targetType CommentTargetType
+  targetId   String
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([targetType, targetId, createdAt])
+  @@index([authorId])
+  @@map("comments")
+}
+
+model WorkspaceChat {
+  id          String   @id @default(uuid())
+  workspaceId String   @unique
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace  Workspace                @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  messages   WorkspaceChatMessage[]
+  readStates WorkspaceChatReadState[]
+
+  @@map("workspace_chats")
+}
+
+model WorkspaceChatMessage {
+  id               String    @id @default(uuid())
+  chatId           String
+  senderId         String?
+  content          String    @db.Text
+  documentId       String?
+  replyToMessageId String?
+  deletedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  chat           WorkspaceChat            @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  sender         User?                    @relation("ChatMessageSender", fields: [senderId], references: [id], onDelete: SetNull)
+  document       Document?                @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  replyToMessage WorkspaceChatMessage?    @relation("MessageReplies", fields: [replyToMessageId], references: [id], onDelete: SetNull)
+  replies        WorkspaceChatMessage[]   @relation("MessageReplies")
+  readStates     WorkspaceChatReadState[] @relation("LastReadMessage")
+
+  @@index([chatId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([senderId])
+  @@map("workspace_chat_messages")
+}
+
+model WorkspaceChatReadState {
+  id                String    @id @default(uuid())
+  chatId            String
+  userId            String
+  lastReadMessageId String?
+  lastReadAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  chat            WorkspaceChat         @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  user            User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastReadMessage WorkspaceChatMessage? @relation("LastReadMessage", fields: [lastReadMessageId], references: [id], onDelete: SetNull)
+
+  @@unique([chatId, userId])
+  @@index([userId])
+  @@map("workspace_chat_read_states")
+}
