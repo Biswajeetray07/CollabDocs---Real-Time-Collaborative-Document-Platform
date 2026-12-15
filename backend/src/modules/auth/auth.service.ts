@@ -1,4 +1,4 @@
-import { authRepository, type OtpUnavailableReason } from "./auth.repository.js";
+import { authRepository, type OtpIssueResult, type OtpUnavailableReason } from "./auth.repository.js";
 import { emailService } from "../../service/email/email.service.js";
 import { ConflictError, BadRequestError, UnauthorizedError, ForbiddenError, NotFoundError} from "../../errors/app.error.js";
 import { hashPassword, comparePassword, comparePasswordForMissingUser } from "../../lib/password.js";
@@ -40,6 +40,14 @@ function sendEmailInBackground(
   } catch (err) {
     logFailure(err);
   }
+}
+
+/**
+ * True only when the database now holds a code the user has not been sent yet: a fresh
+ * record (ISSUED) or a rotated one (ROTATED). LOCKED and COOLDOWN (SEC-01) changed nothing.
+ */
+function shouldEmailIssuedOtp(issued: OtpIssueResult): boolean {
+  return issued.status === "ISSUED" || issued.status === "ROTATED";
 }
 
 /**
@@ -158,15 +166,17 @@ export class AuthService {
     const otpHash = hashOTP(otp, "email-verification");
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
 
-    // Issue without resetting an active attempt budget (rotates or refuses while locked)
+    // Issue without resetting an active attempt budget (rotates, or refuses while locked or
+    // within the SEC-01 resend cooldown)
     const issued = await authRepository.issueVerificationOtp(user.id, {
       otpHash,
       expiresAt,
     });
 
-    // Send email strictly AFTER database commit (Rule #15); nothing to send while locked.
+    // Send email strictly AFTER database commit (Rule #15); only when a code was issued or
+    // rotated (nothing while locked or cooling down). The response is the same either way.
     // Best effort, not awaited: the generic response must not depend on SMTP.
-    if (issued.status !== "LOCKED") {
+    if (shouldEmailIssuedOtp(issued)) {
       sendEmailInBackground("VERIFICATION_OTP", user.id, () =>
         emailService.sendVerificationOTP(user.email, user.name || "CollabDocs User", otp),
       );
@@ -417,15 +427,17 @@ export class AuthService {
     const otpHash = hashOTP(otp, "password-reset");
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
 
-    // 1. Issue without resetting an active attempt budget (rotates or refuses while locked)
+    // 1. Issue without resetting an active attempt budget (rotates, or refuses while locked or
+    //    within the SEC-01 resend cooldown)
     const issued = await authRepository.issuePasswordResetOtp(user.id, {
       otpHash,
       expiresAt,
     });
 
-    // 2. Send email strictly AFTER database transaction commits (Rule #15); nothing while locked.
+    // 2. Send email strictly AFTER database transaction commits (Rule #15); only when a code
+    //    was issued or rotated (nothing while locked or cooling down).
     //    Best effort, not awaited: registered and unknown emails get the same response, same speed.
-    if (issued.status !== "LOCKED") {
+    if (shouldEmailIssuedOtp(issued)) {
       sendEmailInBackground("PASSWORD_RESET_OTP", user.id, () =>
         emailService.sendPasswordResetOTP(user.email, user.name || "CollabDocs User", otp),
       );

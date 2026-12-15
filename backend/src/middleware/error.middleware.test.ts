@@ -6,6 +6,7 @@ import {
   BadRequestError,
   NotFoundError,
   ServiceUnavailableError,
+  TooManyRequestsError,
 } from "../errors/app.error.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { z } from "zod";
@@ -156,6 +157,36 @@ describe("error.middleware", () => {
 
       errorHandler(new ServiceUnavailableError("DB down"), req, res, next);
       expect(res.status).toHaveBeenCalledWith(503);
+    });
+
+    it("answers TooManyRequestsError with 429 and a Retry-After header (SEC-01)", () => {
+      const req = { originalUrl: "/api/auth/login", method: "POST" } as Request;
+      const res = createMockResponse();
+      const next = vi.fn() as NextFunction;
+
+      errorHandler(new TooManyRequestsError(42.2), req, res, next);
+
+      expect(res.set).toHaveBeenCalledWith("Retry-After", "43");
+      expect(res.status).toHaveBeenCalledWith(429);
+      expect(res.json).toHaveBeenCalledWith({
+        success: false,
+        error: { message: "Too many requests. Please try again later.", statusCode: 429 },
+      });
+    });
+
+    it("never sends Retry-After for other AppErrors", () => {
+      const req = { originalUrl: "/test", method: "GET" } as Request;
+      const res = createMockResponse();
+      const next = vi.fn() as NextFunction;
+
+      errorHandler(new BadRequestError("Bad parameter"), req, res, next);
+
+      expect(res.set).not.toHaveBeenCalled();
+    });
+
+    it("TooManyRequestsError always asks for at least one second", () => {
+      expect(new TooManyRequestsError(0).retryAfterSeconds).toBe(1);
+      expect(new TooManyRequestsError(-5).retryAfterSeconds).toBe(1);
     });
 
     it("converts database connection errors into 503 Service Unavailable with Retry-After header", () => {

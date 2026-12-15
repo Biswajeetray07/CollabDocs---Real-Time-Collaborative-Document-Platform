@@ -38,6 +38,10 @@ const defaults: Record<string, string> = {
   MAIL_USER: "unit-tests",
   MAIL_PASS: "unit-tests",
   MAIL_FROM: "unit-tests@example.com",
+
+  // SEC-01: suites call the auth routes many times from one address; the rate-limit tests
+  // enable limiting explicitly on their own limiters.
+  RATE_LIMIT_ENABLED: "false",
 };
 
 for (const [name, value] of Object.entries(defaults)) {

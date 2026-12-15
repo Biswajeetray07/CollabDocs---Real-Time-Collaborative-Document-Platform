@@ -248,3 +248,61 @@ describe("OTP_HMAC_SECRET (SEC-10)", () => {
     },
   );
 });
+
+describe("Abuse protection settings (SEC-01)", () => {
+  function parseWith(overrides: Record<string, string>) {
+    return envSchema.safeParse({ ...BASE_ENV, ...overrides });
+  }
+
+  it("RATE_LIMIT_ENABLED defaults to on", () => {
+    const result = envSchema.safeParse(BASE_ENV);
+
+    expect(result.success).toBe(true);
+    expect(result.success && result.data.RATE_LIMIT_ENABLED).toBe(true);
+  });
+
+  it.each([
+    ["true", true],
+    ["false", false],
+  ] as const)("RATE_LIMIT_ENABLED=%s parses to %s", (value, expected) => {
+    const result = parseWith({ RATE_LIMIT_ENABLED: value });
+
+    expect(result.success).toBe(true);
+    expect(result.success && result.data.RATE_LIMIT_ENABLED).toBe(expected);
+  });
+
+  it.each(["0", "no", "False", "off", ""])(
+    "RATE_LIMIT_ENABLED rejects %j instead of silently disabling limits",
+    (value) => {
+      const result = parseWith({ RATE_LIMIT_ENABLED: value });
+
+      expect(result.success).toBe(false);
+      expect(result.error?.issues.some((issue) => issue.path[0] === "RATE_LIMIT_ENABLED")).toBe(true);
+    },
+  );
+
+  it("TRUST_PROXY is unset by default (proxies not trusted)", () => {
+    const result = envSchema.safeParse(BASE_ENV);
+
+    expect(result.success).toBe(true);
+    expect(result.success && result.data.TRUST_PROXY).toBeUndefined();
+  });
+
+  it.each([
+    ["0", 0],
+    ["1", 1],
+    ["2", 2],
+  ] as const)("TRUST_PROXY=%s parses to %d hops", (value, expected) => {
+    const result = parseWith({ TRUST_PROXY: value });
+
+    expect(result.success).toBe(true);
+    expect(result.success && result.data.TRUST_PROXY).toBe(expected);
+  });
+
+  it.each(["true", "-1", "1.5", "11", "loopback"])("TRUST_PROXY rejects %j", (value) => {
+    const result = parseWith({ TRUST_PROXY: value });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.some((issue) => issue.path[0] === "TRUST_PROXY")).toBe(true);
+  });
+});

@@ -533,6 +533,21 @@ describe("AuthService.resendVerification", () => {
     expect(mockEmail.sendVerificationOTP).not.toHaveBeenCalled();
     expect(lockedResponse).toEqual(issuedResponse);
   });
+
+  it("sends no email within the resend cooldown (SEC-01), with an indistinguishable response", async () => {
+    mockRepo.findUserByEmail.mockResolvedValue(makeUser({ isEmailVerified: false }));
+    mockRepo.issueVerificationOtp.mockResolvedValue({ status: "ISSUED" });
+    const issuedResponse = await service.resendVerification({ email: EMAIL });
+
+    vi.clearAllMocks();
+    mockRepo.findUserByEmail.mockResolvedValue(makeUser({ isEmailVerified: false }));
+    mockRepo.issueVerificationOtp.mockResolvedValue({ status: "COOLDOWN" });
+    const cooldownResponse = await service.resendVerification({ email: EMAIL });
+
+    expect(mockRepo.issueVerificationOtp).toHaveBeenCalledTimes(1);
+    expect(mockEmail.sendVerificationOTP).not.toHaveBeenCalled();
+    expect(cooldownResponse).toEqual(issuedResponse);
+  });
 });
 
 describe("AuthService.forgotPassword", () => {
@@ -579,6 +594,20 @@ describe("AuthService.forgotPassword", () => {
     expect(mockEmail.sendPasswordResetOTP).not.toHaveBeenCalled();
     expect(locked).toEqual(unknown);
     expect(issued).toEqual(unknown);
+  });
+
+  it("sends no email within the resend cooldown (SEC-01), and the response matches the unknown case", async () => {
+    mockRepo.findUserByEmail.mockResolvedValue(null);
+    const unknown = await service.forgotPassword({ email: EMAIL });
+
+    vi.clearAllMocks();
+    mockRepo.findUserByEmail.mockResolvedValue(makeUser());
+    mockRepo.issuePasswordResetOtp.mockResolvedValue({ status: "COOLDOWN" });
+    const cooldown = await service.forgotPassword({ email: EMAIL });
+
+    expect(mockRepo.issuePasswordResetOtp).toHaveBeenCalledTimes(1);
+    expect(mockEmail.sendPasswordResetOTP).not.toHaveBeenCalled();
+    expect(cooldown).toEqual(unknown);
   });
 });
 
