@@ -1,0 +1,73 @@
+name: backend
+
+on:
+  push:
+    branches: [main]
+    paths: ["backend/**", ".github/workflows/backend.yml"]
+  pull_request:
+    paths: ["backend/**", ".github/workflows/backend.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+
+    # Disposable database for this run only; the name matches the integration-test
+    # safety allowlist (localhost + /collabdocs_test). The credentials are not secrets.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: collabdocs_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/collabdocs_test
+      # Placeholders: env.ts requires them; no test sends real mail (the auth
+      # integration suites mock the email service).
+      MAIL_HOST: localhost
+      MAIL_PORT: "2525"
+      MAIL_SECURE: "false"
+      MAIL_USER: ci
+      MAIL_PASS: ci
+      MAIL_FROM: ci@example.com
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      # Fresh random values per run (distinct, >= 32 chars, as env.ts requires).
+      - name: Generate throwaway secrets
+        run: |
+          for name in JWT_ACCESS_SECRET JWT_REFRESH_SECRET OTP_HMAC_SECRET; do
+            value="$(openssl rand -hex 48)"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+
+      - run: npm ci
+      - run: npm run prisma:generate
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run prisma:migrate:deploy
+      - run: npm run test:integration
