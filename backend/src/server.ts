@@ -1,0 +1,115 @@
+import http from "node:http";
+import app from "./app.js";
+import { env } from "./config/env.js";
+import prisma, { pool } from "./lib/prisma.js";
+import { logger } from "./lib/logger.js";
+import { verifyTransporter } from "./config/mail/config.js";
+import { initSocketServer, closeSocketServer } from "./lib/socket.js";
+import { socketConnectionHandlers } from "./socket-handlers.js";
+import { startRetentionCleanupSchedule } from "./lib/retention-cleanup.js";
+
+const startServer = async () => {
+  let stopRetentionCleanup: (() => void) | null = null;
+
+  try {
+    // 1. Verify database connection with an actual query (Fail-Fast)
+    await prisma.$queryRawUnsafe("SELECT 1");
+    logger.info("Connected to PostgreSQL database");
+
+    // 2. Verify email transporter
+    await verifyTransporter();
+
+    // 3. Create HTTP server and initialize central Socket.IO instance
+    const httpServer = http.createServer(app);
+    initSocketServer(httpServer, undefined, socketConnectionHandlers);
+    logger.info("Socket.IO server initialized");
+
+    // DATA-07: expired session/OTP retention cleanup — first run now (not awaited), then every 24h
+    stopRetentionCleanup = startRetentionCleanupSchedule();
+
+    httpServer.listen(env.PORT, () => {
+      logger.info(
+        `CollabDocs server running on http://localhost:${env.PORT} in ${env.NODE_ENV} mode`,
+      );
+    });
+
+    // 4. Safe and idempotent database disposal helper
+    let isDbClosed = false;
+    const closeDatabase = async () => {
+      if (isDbClosed) return;
+      isDbClosed = true;
+
+      try {
+        await prisma.$disconnect();
+      } catch (err) {
+        logger.error({ err }, "Error disconnecting Prisma client");
+      }
+
+      try {
+        if (!pool.ending && !pool.ended) {
+          await pool.end();
+        }
+      } catch (err) {
+        logger.error({ err }, "Error ending PostgreSQL pool");
+      }
+    };
+
+    // 5. Graceful shutdown with idempotency and force-kill timeout
+    let isShuttingDown = false;
+
+    const shutdown = async (signal: string) => {
+      if (isShuttingDown) return;
+      isShuttingDown = true;
+
+      logger.info(`Received ${signal}. Starting graceful shutdown...`);
+
+      setTimeout(() => {
+        logger.error("Forcefully shutting down due to timeout...");
+        process.exit(1);
+      }, 10_000).unref();
+
+      // Stop scheduling cleanup runs before the database connection is closed
+      stopRetentionCleanup?.();
+      stopRetentionCleanup = null;
+
+      try {
+        await closeSocketServer();
+        logger.info("Socket.IO and HTTP server closed.");
+      } catch (err) {
+        logger.error({ err }, "Error closing Socket.IO server");
+        if (httpServer.listening) {
+          await new Promise<void>((resolve) => {
+            httpServer.close(() => resolve());
+          });
+          logger.info("HTTP server closed.");
+        }
+      }
+
+      await closeDatabase();
+      logger.info("Database disconnected.");
+      process.exit(0);
+    };
+
+    process.on("SIGINT", () => shutdown("SIGINT"));
+    process.on("SIGTERM", () => shutdown("SIGTERM"));
+  } catch (error) {
+    logger.error({ err: error }, "Failed to start server");
+    stopRetentionCleanup?.();
+    try {
+      await closeSocketServer();
+    } catch {
+      // Ignore socket cleanup error on initial failure
+    }
+    try {
+      await prisma.$disconnect();
+      if (!pool.ending && !pool.ended) {
+        await pool.end();
+      }
+    } catch {
+      // Ignore cleanup error on initial failure
+    }
+    process.exit(1);
+  }
+};
+
+startServer();

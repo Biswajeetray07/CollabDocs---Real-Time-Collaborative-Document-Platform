@@ -1,0 +1,435 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { DocumentVersionRepository } from "./document-version.repository.js";
+import { prisma } from "../../lib/prisma.js";
+import { Prisma } from "../../generated/prisma/client.js";
+
+// DATA-01: version-number collision detection and retry, using errors shaped exactly like the
+// ones Prisma 7.10 produces with @prisma/adapter-pg:
+//
+//   PrismaClientKnownRequestError {
+//     code: "P2002",
+//     meta: {
+//       driverAdapterError: DriverAdapterError {         // Error subclass, name "DriverAdapterError"
+//         cause: {                                       // adapter-pg convertDriverError(pgError)
+//           originalCode: "23505", originalMessage, kind: "UniqueConstraintViolation",
+//           constraint: { index: "<constraint name>" }   // or { fields: [...] } without a name
+//           table: "document_versions",
+//         },
+//       },
+//       table: "document_versions",
+//     },
+//   }
+//
+// The DriverAdapterError class lives in @prisma/driver-adapter-utils, a transitive dependency we
+// do not import directly; an Error with the same name and `cause` is structurally identical.
+// The real end-to-end shape is covered by document-version.collision.integration.test.ts.
+
+vi.mock("../../lib/prisma.js", () => ({
+  prisma: {
+    documentVersion: {
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+    },
+    $transaction: vi.fn(),
+  },
+}));
+
+const mockFindFirst = vi.mocked(prisma.documentVersion.findFirst) as unknown as ReturnType<typeof vi.fn>;
+const mockFindMany = vi.mocked(prisma.documentVersion.findMany) as unknown as ReturnType<typeof vi.fn>;
+const mockCreate = vi.mocked(prisma.documentVersion.create) as unknown as ReturnType<typeof vi.fn>;
+const mockTransaction = vi.mocked(prisma.$transaction) as unknown as ReturnType<typeof vi.fn>;
+
+const VERSION_INDEX = "document_versions_documentId_versionNumber_key";
+const DOCUMENT_ID = "doc-1";
+const ACTOR_ID = "user-1";
+const NOW = new Date("2026-11-01T00:00:00.000Z");
+
+/** A P2002 exactly as produced by Prisma 7.10 + @prisma/adapter-pg for a unique violation. */
+function adapterUniqueViolation(constraint: { index: string } | { fields: string[] }) {
+  const name = "index" in constraint ? constraint.index : constraint.fields.join(", ");
+  const driverAdapterError = Object.assign(new Error("UniqueConstraintViolation"), {
+    name: "DriverAdapterError",
+    cause: {
+      originalCode: "23505",
+      originalMessage: `duplicate key value violates unique constraint "${name}"`,
+      kind: "UniqueConstraintViolation",
+      constraint,
+      table: "document_versions",
+    },
+  });
+  return new Prisma.PrismaClientKnownRequestError(`Unique constraint failed on the constraint: \`${name}\``, {
+    code: "P2002",
+    clientVersion: "7.10.0",
+    meta: { driverAdapterError, table: "document_versions" },
+  });
+}
+
+function versionRecord(versionNumber: number) {
+  return {
+    id: `version-${versionNumber}`,
+    documentId: DOCUMENT_ID,
+    versionNumber,
+    content: { v: versionNumber },
+    createdById: ACTOR_ID,
+    createdAt: NOW,
+    createdBy: { id: ACTOR_ID, email: "actor@example.com", name: "Actor" },
+  };
+}
+
+const repository = new DocumentVersionRepository();
+
+beforeEach(() => {
+  vi.resetAllMocks();
+});
+
+describe("DocumentVersionRepository.listVersions — bounded pagination (API-03A)", () => {
+  beforeEach(() => {
+    mockFindMany.mockResolvedValue([]);
+  });
+
+  /** The single findMany argument of the most recent call. */
+  function lastQuery() {
+    expect(mockFindMany).toHaveBeenCalledTimes(1);
+    return mockFindMany.mock.calls[0][0];
+  }
+
+  it("uses take: 20 and skip: 0 when called without options", async () => {
+    await repository.listVersions(DOCUMENT_ID);
+
+    expect(lastQuery()).toMatchObject({
+      where: { documentId: DOCUMENT_ID },
+      orderBy: { versionNumber: "desc" },
+      take: 20,
+      skip: 0,
+    });
+  });
+
+  it("uses take: 20 and skip: 0 for an empty options object", async () => {
+    await repository.listVersions(DOCUMENT_ID, {});
+
+    expect(lastQuery()).toMatchObject({ take: 20, skip: 0 });
+  });
+
+  it("defaults only the missing value", async () => {
+    await repository.listVersions(DOCUMENT_ID, { offset: 40 });
+    expect(lastQuery()).toMatchObject({ take: 20, skip: 40 });
+
+    mockFindMany.mockClear();
+    await repository.listVersions(DOCUMENT_ID, { limit: 5 });
+    expect(lastQuery()).toMatchObject({ take: 5, skip: 0 });
+  });
+
+  it("preserves explicit limit and offset", async () => {
+    await repository.listVersions(DOCUMENT_ID, { limit: 100, offset: 10 });
+
+    expect(lastQuery()).toMatchObject({
+      where: { documentId: DOCUMENT_ID },
+      orderBy: { versionNumber: "desc" },
+      take: 100,
+      skip: 10,
+    });
+  });
+
+  it("never issues an unlimited query and keeps the summary projection without content", async () => {
+    await repository.listVersions(DOCUMENT_ID, { limit: undefined, offset: undefined });
+
+    const query = lastQuery();
+    expect(typeof query.take).toBe("number");
+    expect(query.take).toBe(20);
+    expect(query.select).toMatchObject({
+      id: true,
+      documentId: true,
+      versionNumber: true,
+      createdById: true,
+      createdAt: true,
+    });
+    expect(query.select).not.toHaveProperty("content");
+  });
+});
+
+describe("DocumentVersionRepository.createVersion — collision retry (DATA-01)", () => {
+  it("recognizes an adapter-shaped collision on the version index, re-reads the latest number and retries", async () => {
+    mockFindFirst
+      .mockResolvedValueOnce({ versionNumber: 3 }) // attempt 1: next = 4
+      .mockResolvedValueOnce({ versionNumber: 4 }); // attempt 2 re-reads: next = 5
+    mockCreate
+      .mockRejectedValueOnce(adapterUniqueViolation({ index: VERSION_INDEX }))
+      .mockResolvedValueOnce(versionRecord(5));
+
+    const result = await repository.createVersion(DOCUMENT_ID, { v: 5 }, ACTOR_ID);
+
+    expect(result).toEqual({ status: "SUCCESS", data: versionRecord(5) });
+    expect(mockFindFirst).toHaveBeenCalledTimes(2);
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+    expect(mockCreate.mock.calls[0][0].data.versionNumber).toBe(4);
+    expect(mockCreate.mock.calls[1][0].data.versionNumber).toBe(5);
+  });
+
+  it("returns VERSION_NUMBER_CONFLICT after the configured 3 attempts", async () => {
+    mockFindFirst.mockResolvedValue({ versionNumber: 3 });
+    mockCreate.mockRejectedValue(adapterUniqueViolation({ index: VERSION_INDEX }));
+
+    const result = await repository.createVersion(DOCUMENT_ID, { v: 4 }, ACTOR_ID);
+
+    expect(result).toEqual({ status: "VERSION_NUMBER_CONFLICT" });
+    expect(mockCreate).toHaveBeenCalledTimes(3);
+    expect(mockFindFirst).toHaveBeenCalledTimes(3);
+  });
+
+  it("rethrows a P2002 for another unique index without retrying", async () => {
+    mockFindFirst.mockResolvedValue({ versionNumber: 3 });
+    const other = adapterUniqueViolation({ index: "document_versions_pkey" });
+    mockCreate.mockRejectedValue(other);
+
+    await expect(repository.createVersion(DOCUMENT_ID, { v: 4 }, ACTOR_ID)).rejects.toBe(other);
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it("rethrows a non-P2002 database error without retrying", async () => {
+    mockFindFirst.mockResolvedValue(null);
+    const fkError = new Prisma.PrismaClientKnownRequestError("Foreign key constraint violated", {
+      code: "P2003",
+      clientVersion: "7.10.0",
+      meta: {
+        driverAdapterError: Object.assign(new Error("ForeignKeyConstraintViolation"), {
+          name: "DriverAdapterError",
+          cause: {
+            originalCode: "23503",
+            kind: "ForeignKeyConstraintViolation",
+            constraint: { index: "document_versions_documentId_fkey" },
+          },
+        }),
+      },
+    });
+    mockCreate.mockRejectedValue(fkError);
+
+    await expect(repository.createVersion(DOCUMENT_ID, { v: 1 }, ACTOR_ID)).rejects.toBe(fkError);
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it("rethrows a non-Prisma error without retrying", async () => {
+    mockFindFirst.mockResolvedValue(null);
+    const networkError = new Error("Connection terminated unexpectedly");
+    mockCreate.mockRejectedValue(networkError);
+
+    await expect(repository.createVersion(DOCUMENT_ID, { v: 1 }, ACTOR_ID)).rejects.toBe(networkError);
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it("recognizes the adapter { fields } form (no constraint name), including PostgreSQL's quoted identifiers", async () => {
+    mockFindFirst.mockResolvedValueOnce({ versionNumber: 1 }).mockResolvedValueOnce({ versionNumber: 2 });
+    mockCreate
+      .mockRejectedValueOnce(adapterUniqueViolation({ fields: ['"documentId"', '"versionNumber"'] }))
+      .mockResolvedValueOnce(versionRecord(3));
+
+    const result = await repository.createVersion(DOCUMENT_ID, { v: 3 }, ACTOR_ID);
+
+    expect(result.status).toBe("SUCCESS");
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not treat a { fields } violation on other columns as a version collision", async () => {
+    mockFindFirst.mockResolvedValue({ versionNumber: 1 });
+    const other = adapterUniqueViolation({ fields: ['"id"'] });
+    mockCreate.mockRejectedValue(other);
+
+    await expect(repository.createVersion(DOCUMENT_ID, { v: 2 }, ACTOR_ID)).rejects.toBe(other);
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats a P2002 with missing or malformed adapter metadata as not a version collision", async () => {
+    mockFindFirst.mockResolvedValue({ versionNumber: 1 });
+    const malformed = new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+      code: "P2002",
+      clientVersion: "7.10.0",
+      meta: { driverAdapterError: "not-an-object" },
+    });
+    mockCreate.mockRejectedValue(malformed);
+
+    await expect(repository.createVersion(DOCUMENT_ID, { v: 2 }, ACTOR_ID)).rejects.toBe(malformed);
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it("still honors the legacy meta.target form", async () => {
+    mockFindFirst.mockResolvedValueOnce({ versionNumber: 1 }).mockResolvedValueOnce({ versionNumber: 2 });
+    mockCreate
+      .mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+          code: "P2002",
+          clientVersion: "7.10.0",
+          meta: { target: ["documentId", "versionNumber"] },
+        }),
+      )
+      .mockResolvedValueOnce(versionRecord(3));
+
+    const result = await repository.createVersion(DOCUMENT_ID, { v: 3 }, ACTOR_ID);
+
+    expect(result.status).toBe("SUCCESS");
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("DocumentVersionRepository.restoreVersion — collision retry (DATA-01)", () => {
+  /** A fresh transaction client whose version insert behaves as `create` dictates. */
+  function makeTx(create: ReturnType<typeof vi.fn>) {
+    return {
+      // API-08: the document lock and the parent timestamp update
+      $queryRaw: vi.fn().mockResolvedValue([{ id: DOCUMENT_ID }]),
+      document: { update: vi.fn().mockResolvedValue({ id: DOCUMENT_ID }) },
+      documentVersion: {
+        findUnique: vi.fn().mockResolvedValue({ ...versionRecord(1), content: { restored: true } }),
+        findFirst: vi.fn().mockResolvedValue({ versionNumber: 5 }),
+        create,
+      },
+      documentContent: {
+        updateManyAndReturn: vi.fn().mockResolvedValue([
+          { id: "content-1", documentId: DOCUMENT_ID, content: { restored: true }, revision: 8, createdAt: NOW, updatedAt: NOW },
+        ]),
+        findUnique: vi.fn(),
+      },
+    };
+  }
+
+  it("retries a genuine version-number collision in a fresh transaction", async () => {
+    const tx1 = makeTx(vi.fn().mockRejectedValue(adapterUniqueViolation({ index: VERSION_INDEX })));
+    const tx2 = makeTx(vi.fn().mockResolvedValue(versionRecord(7)));
+    // Prisma rolls the transaction back and rejects with the callback's error
+    mockTransaction
+      .mockImplementationOnce(async (callback: (tx: unknown) => unknown) => callback(tx1))
+      .mockImplementationOnce(async (callback: (tx: unknown) => unknown) => callback(tx2));
+
+    const result = await repository.restoreVersion(DOCUMENT_ID, 1, 7, ACTOR_ID);
+
+    expect(result.status).toBe("SUCCESS");
+    expect(mockTransaction).toHaveBeenCalledTimes(2);
+    expect(mockTransaction).toHaveBeenNthCalledWith(2, expect.any(Function), { maxWait: 10000, timeout: 15000 });
+    // The second attempt re-ran the whole transaction (OCC update and next-number read) on a new client
+    expect(tx2.documentContent.updateManyAndReturn).toHaveBeenCalledOnce();
+    expect(tx2.documentVersion.findFirst).toHaveBeenCalledOnce();
+    expect(tx2.documentVersion.create).toHaveBeenCalledOnce();
+  });
+
+  it("does not retry an unrelated unique-constraint violation", async () => {
+    const other = adapterUniqueViolation({ index: "document_versions_pkey" });
+    const tx1 = makeTx(vi.fn().mockRejectedValue(other));
+    mockTransaction.mockImplementationOnce(async (callback: (tx: unknown) => unknown) => callback(tx1));
+
+    await expect(repository.restoreVersion(DOCUMENT_ID, 1, 7, ACTOR_ID)).rejects.toBe(other);
+    expect(mockTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns VERSION_NUMBER_CONFLICT after 3 colliding transactions", async () => {
+    mockTransaction.mockImplementation(async (callback: (tx: unknown) => unknown) =>
+      callback(makeTx(vi.fn().mockRejectedValue(adapterUniqueViolation({ index: VERSION_INDEX })))),
+    );
+
+    const result = await repository.restoreVersion(DOCUMENT_ID, 1, 7, ACTOR_ID);
+
+    expect(result).toEqual({ status: "VERSION_NUMBER_CONFLICT" });
+    expect(mockTransaction).toHaveBeenCalledTimes(3);
+  });
+
+  // ─── API-08: document lock and parent timestamp ───────────────────────────
+  describe("document lock and Document.updatedAt (API-08)", () => {
+    function runOnce(tx: ReturnType<typeof makeTx>) {
+      mockTransaction.mockImplementationOnce(async (callback: (t: unknown) => unknown) => callback(tx));
+    }
+
+    it("locks the document FOR NO KEY UPDATE before reading the version or touching content", async () => {
+      const tx = makeTx(vi.fn().mockResolvedValue(versionRecord(6)));
+      runOnce(tx);
+
+      await repository.restoreVersion(DOCUMENT_ID, 1, 7, ACTOR_ID);
+
+      const [strings, ...values] = tx.$queryRaw.mock.calls[0]!;
+      const sql = (strings as readonly string[]).join("?");
+      expect(sql).toContain('FROM "documents"');
+      expect(sql).toContain("FOR NO KEY UPDATE");
+      expect(values).toEqual([DOCUMENT_ID]);
+
+      const lockOrder = tx.$queryRaw.mock.invocationCallOrder[0]!;
+      expect(lockOrder).toBeLessThan(tx.documentVersion.findUnique.mock.invocationCallOrder[0]!);
+      expect(lockOrder).toBeLessThan(tx.documentContent.updateManyAndReturn.mock.invocationCallOrder[0]!);
+    });
+
+    it("a successful restore advances Document.updatedAt with the same `now` as the content", async () => {
+      const tx = makeTx(vi.fn().mockResolvedValue(versionRecord(6)));
+      runOnce(tx);
+
+      const result = await repository.restoreVersion(DOCUMENT_ID, 1, 7, ACTOR_ID);
+
+      expect(result.status).toBe("SUCCESS");
+      expect(tx.document.update).toHaveBeenCalledTimes(1);
+      const [contentArgs] = tx.documentContent.updateManyAndReturn.mock.calls[0]!;
+      const [documentArgs] = tx.document.update.mock.calls[0]!;
+      expect(contentArgs).toMatchObject({
+        where: { documentId: DOCUMENT_ID, revision: 7 },
+        data: { content: { restored: true }, revision: { increment: 1 }, updatedAt: expect.any(Date) },
+      });
+      expect(documentArgs).toEqual({
+        where: { id: DOCUMENT_ID },
+        data: { updatedAt: expect.any(Date) },
+      });
+      expect(documentArgs.data.updatedAt).toBe(contentArgs.data.updatedAt);
+      // The timestamp is advanced after the content update, before the restore snapshot insert
+      const documentOrder = tx.document.update.mock.invocationCallOrder[0]!;
+      expect(documentOrder).toBeGreaterThan(tx.documentContent.updateManyAndReturn.mock.invocationCallOrder[0]!);
+      expect(documentOrder).toBeLessThan(tx.documentVersion.create.mock.invocationCallOrder[0]!);
+    });
+
+    it("CONTENT_CONFLICT does not touch Document.updatedAt", async () => {
+      const tx = makeTx(vi.fn());
+      tx.documentContent.updateManyAndReturn.mockResolvedValue([]);
+      tx.documentContent.findUnique.mockResolvedValue({ revision: 9 });
+      runOnce(tx);
+
+      const result = await repository.restoreVersion(DOCUMENT_ID, 1, 7, ACTOR_ID);
+
+      expect(result).toEqual({ status: "CONTENT_CONFLICT", currentRevision: 9 });
+      expect(tx.document.update).not.toHaveBeenCalled();
+      expect(tx.documentVersion.create).not.toHaveBeenCalled();
+    });
+
+    it("CONTENT_NOT_FOUND does not touch Document.updatedAt", async () => {
+      const tx = makeTx(vi.fn());
+      tx.documentContent.updateManyAndReturn.mockResolvedValue([]);
+      tx.documentContent.findUnique.mockResolvedValue(null);
+      runOnce(tx);
+
+      const result = await repository.restoreVersion(DOCUMENT_ID, 1, 7, ACTOR_ID);
+
+      expect(result).toEqual({ status: "CONTENT_NOT_FOUND" });
+      expect(tx.document.update).not.toHaveBeenCalled();
+      expect(tx.documentVersion.create).not.toHaveBeenCalled();
+    });
+
+    it("VERSION_NOT_FOUND does not touch content or Document.updatedAt", async () => {
+      const tx = makeTx(vi.fn());
+      tx.documentVersion.findUnique.mockResolvedValue(null);
+      runOnce(tx);
+
+      const result = await repository.restoreVersion(DOCUMENT_ID, 99, 7, ACTOR_ID);
+
+      expect(result).toEqual({ status: "VERSION_NOT_FOUND" });
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(tx.documentContent.updateManyAndReturn).not.toHaveBeenCalled();
+      expect(tx.document.update).not.toHaveBeenCalled();
+    });
+
+    it("a retried collision re-takes the lock and advances the timestamp once, in the successful transaction", async () => {
+      const tx1 = makeTx(vi.fn().mockRejectedValue(adapterUniqueViolation({ index: VERSION_INDEX })));
+      const tx2 = makeTx(vi.fn().mockResolvedValue(versionRecord(7)));
+      runOnce(tx1);
+      runOnce(tx2);
+
+      const result = await repository.restoreVersion(DOCUMENT_ID, 1, 7, ACTOR_ID);
+
+      expect(result.status).toBe("SUCCESS");
+      // The first transaction rolled back (its document update is discarded with it)
+      expect(tx1.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(tx2.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(tx2.document.update).toHaveBeenCalledTimes(1);
+    });
+  });
+});

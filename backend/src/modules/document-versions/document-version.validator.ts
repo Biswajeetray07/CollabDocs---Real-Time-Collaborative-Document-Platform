@@ -1,0 +1,108 @@
+import { z } from "zod";
+
+/**
+ * Maximum 32-bit signed integer value in PostgreSQL (2,147,483,647).
+ * Reused from DocumentContent revision boundaries to prevent integer overflow.
+ */
+const MAX_SAFE_INTEGER = 2_147_483_647;
+
+/**
+ * Validates request payload for creating an explicit version checkpoint.
+ *
+ * Invariants:
+ * 1. Does NOT accept `content`. The server reads the authoritative current content from PostgreSQL `DocumentContent`.
+ * 2. `expectedRevision` is strictly REQUIRED (positive integer >= 1) to establish an explicit OCC boundary
+ *    and prevent checkpointing stale client state.
+ * 3. `.strict()` rejects unexpected extra fields.
+ */
+export const createVersionSchema = z
+  .object({
+    expectedRevision: z
+      .number({ message: "Expected revision is required for version concurrency control" })
+      .int("Expected revision must be an integer")
+      .min(1, "Expected revision must be at least 1")
+      .max(MAX_SAFE_INTEGER, "Expected revision exceeds maximum integer limit"),
+  })
+  .strict();
+
+export type CreateVersionInput = z.infer<typeof createVersionSchema>;
+
+/**
+ * Validates request payload for restoring a historical version.
+ *
+ * Invariants:
+ * 1. Does NOT accept content. The server retrieves content directly from the requested `DocumentVersion`.
+ * 2. `expectedRevision` is strictly REQUIRED for OCC to prevent overwriting concurrent live document edits.
+ * 3. `.strict()` rejects unexpected extra fields.
+ */
+export const restoreVersionSchema = z
+  .object({
+    expectedRevision: z
+      .number({ message: "Expected revision is required for restore concurrency control" })
+      .int("Expected revision must be an integer")
+      .min(1, "Expected revision must be at least 1")
+      .max(MAX_SAFE_INTEGER, "Expected revision exceeds maximum integer limit"),
+  })
+  .strict();
+
+export type RestoreVersionInput = z.infer<typeof restoreVersionSchema>;
+
+/**
+ * Validates route parameters for endpoints using `:documentId`.
+ */
+export const documentIdParamSchema = z
+  .object({
+    documentId: z
+      .string({ message: "Document ID is required" })
+      .uuid("Invalid document ID format"),
+  });
+
+export type DocumentIdParamInput = z.infer<typeof documentIdParamSchema>;
+
+/**
+ * Validates route parameters for endpoints using `:documentId` and `:versionNumber`.
+ *
+ * Invariants:
+ * 1. Explicitly validates both parent documentId and versionNumber.
+ * 2. URL versionNumber string is safely coerced into a positive integer >= 1.
+ * 3. Rejects negative numbers, zero, floats, non-numeric strings, and overflow values.
+ */
+export const versionNumberParamSchema = z
+  .object({
+    documentId: z
+      .string({ message: "Document ID is required" })
+      .uuid("Invalid document ID format"),
+    versionNumber: z.coerce
+      .number({ message: "Version number must be a valid number" })
+      .int("Version number must be an integer")
+      .min(1, "Version number must be a positive integer (at least 1)")
+      .max(MAX_SAFE_INTEGER, "Version number exceeds maximum integer limit"),
+  });
+
+export type VersionNumberParamInput = z.infer<typeof versionNumberParamSchema>;
+
+/** API-03A: page size used when a version listing does not specify `limit`. */
+export const DEFAULT_LIST_VERSIONS_LIMIT = 20;
+
+/**
+ * Validates query parameters for listing versions.
+ * API-03A: `limit` defaults to 20 (max 100) and `offset` to 0, so omitting them returns the
+ * newest page instead of the entire version history.
+ */
+export const listVersionsQuerySchema = z
+  .object({
+    limit: z.coerce
+      .number()
+      .int("Limit must be an integer")
+      .min(1, "Limit must be at least 1")
+      .max(100, "Limit cannot exceed 100")
+      .default(DEFAULT_LIST_VERSIONS_LIMIT),
+    offset: z.coerce
+      .number()
+      .int("Offset must be an integer")
+      .min(0, "Offset cannot be negative")
+      .default(0),
+  });
+
+export type ListVersionsQueryInput = z.infer<typeof listVersionsQuerySchema>;
+
