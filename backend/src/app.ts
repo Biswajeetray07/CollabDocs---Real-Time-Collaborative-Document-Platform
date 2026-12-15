@@ -24,6 +24,12 @@ const app = express();
 // SEC-07: do not advertise the framework (Express sends "X-Powered-By: Express" by default)
 app.disable("x-powered-by");
 
+// SEC-01/SEC-07: behind a reverse proxy, trust exactly TRUST_PROXY hops so req.ip is the real
+// client (rate-limit keys, Session.ipAddress). Unset: Express default, proxies not trusted.
+if (env.TRUST_PROXY !== undefined) {
+  app.set("trust proxy", env.TRUST_PROXY);
+}
+
 // Global Middleware
 // SEC-07: security headers first, so every response (preflights, parser errors, 404s and
 // errors included) carries them.

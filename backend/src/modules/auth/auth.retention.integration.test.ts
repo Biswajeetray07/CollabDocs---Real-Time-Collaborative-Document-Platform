@@ -260,6 +260,8 @@ describe("DATA-07 email verification retention cleanup (real PostgreSQL)", { tim
         otpHash: "data07-active",
         expiresAt: new Date(cutoff.getTime() + 10 * MINUTE_MS),
         attempts: 2,
+        // SEC-01: sent before the resend cooldown, so the reissue below may rotate it
+        sentAt: new Date(cutoff.getTime() - 2 * MINUTE_MS),
       },
     });
 
@@ -374,6 +376,8 @@ describe("DATA-07 password reset retention cleanup (real PostgreSQL)", { timeout
         otpHash: "data07-active",
         expiresAt: new Date(cutoff.getTime() + 10 * MINUTE_MS),
         attempts: 2,
+        // SEC-01: sent before the resend cooldown, so the reissue below may rotate it
+        sentAt: new Date(cutoff.getTime() - 2 * MINUTE_MS),
       },
     });
 

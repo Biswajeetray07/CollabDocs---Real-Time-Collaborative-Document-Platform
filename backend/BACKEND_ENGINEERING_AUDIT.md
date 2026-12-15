@@ -74,7 +74,7 @@ Medium-priority themes:
 ## 3. Critical and High-Priority Issues
 
 ### SEC-01 — OTP attempt limit is bypassable; OTP issuance and verification are unthrottled
-- **Severity:** High · **Category:** Authentication / Abuse protection · **Status:** Confirmed bug (race) + Missing feature (rate limiting)
+- **Severity:** High · **Category:** Authentication / Abuse protection · **Status:** Confirmed bug (race) + Missing feature (rate limiting). **Resolved** (all three fix parts; see Implemented below). Verified locally (reported by the user): `npx prisma generate`, typecheck and `npm test` pass (one unrelated cold-import timeout in `config/mail/config.test.ts` under full-suite load, which passes on its own); migration applied to the Neon test branch and to dev; the full `npm run test:integration` passes on the test branch; live check against `npm run dev` gives ten 401s, then 429
 - **Files:**
   - `src/modules/auth/auth.service.ts`: `verifyEmail` (attempt check at ~L132, increment at ~L149), `resetPassword` (~L378, ~L395), `forgotPassword`, `resendVerification`
   - `src/modules/auth/auth.repository.ts`: `incrementVerificationAttempts`, `incrementPasswordResetAttempts`
@@ -90,6 +90,12 @@ Medium-priority themes:
   2. Add per-email and per-IP throttling to `register`, `resend-verification`, `forgot-password`, `verify`, `reset-password`, and `login` (an in-process limiter is sufficient for the current single-instance deployment).
   3. Add a cooldown between OTP reissues.
 - **Regression tests:** Concurrent wrong guesses never exceed `maxAttempts`. A burst of reissues is throttled. The correct OTP after lockout is rejected.
+- **Implemented:**
+  1. Atomic attempt consumption: conditional `updateMany` claims an attempt before the code is compared (`claimVerificationAttempt` / `claimPasswordResetAttempt`); reissue rotates the active code in place and keeps its attempt count, and refuses (LOCKED) while it is exhausted.
+  2. Rate limiting (no new dependency, in-process, correct for the single-instance deployment): `lib/rate-limiter.ts` (fixed window, at most 10,000 keys per limiter, expired-first then oldest eviction), `middleware/rate-limit.middleware.ts` (429 `TooManyRequestsError` + `Retry-After`; logs the limiter name only, never the key), limits in `modules/auth/auth.rate-limits.ts`: login, verify, reset-password 10 per 15 min per address+normalized email and 50 per address; resend-verification and forgot-password 5 per hour per address+email and 20 per address; register 5 per hour per address; change-password 10 per 15 min per user. Per-address limits run before validation, per-address+email limits after it. Keyed on address+email (never email alone) so nobody can lock a user out from elsewhere; limits and the 429 response are identical for registered and unknown emails. Refresh and logout are not limited. `RATE_LIMIT_ENABLED` (default on, strict "true"/"false"; off in the test setup) and optional `TRUST_PROXY` (proxy hop count for `req.ip`, which also covers the `trust proxy` part deferred in SEC-07; still to be set at deployment).
+  3. Reissue cooldown: new `sentAt` column on `email_verifications` and `password_resets` (migration `20261216120000_add_otp_sent_at`, backfilled from `updatedAt`; not `updatedAt` itself, which changes on every wrong guess). A resend within 60 s of the last send returns COOLDOWN: nothing rotates, no email, same generic response; the code already sent keeps working.
+  - Tests: `rate-limiter.test.ts`, `rate-limit.middleware.test.ts`, `auth.rate-limit.routes.test.ts` (over HTTP, incl. normalization, no enumeration, spoofed `X-Forwarded-For` ignored without `TRUST_PROXY`), 429 handling in `error.middleware.test.ts`, env parsing in `env.test.ts`, COOLDOWN in `auth.service.test.ts` and `auth.otp.integration.test.ts`; existing rotation tests backdate `sentAt` past the cooldown.
+  - Test infrastructure: the previous Neon test branch no longer existed (P1000); recreated as branch `test` (`ep-proud-wildflower-ayc5w0wb`, no expiry) and the allowlist in `src/test/assert-test-database.ts` updated.
 
 ### AUTHZ-01 — Document delete, rename, and move ignore document-level overrides
 - **Severity:** High · **Category:** Authorization · **Status:** Confirmed bug

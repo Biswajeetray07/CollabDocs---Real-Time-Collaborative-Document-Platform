@@ -47,6 +47,17 @@ export class ConflictError extends AppError {
   }
 }
 
+// 429 Too Many Requests — a rate limit was exceeded (SEC-01). The error handler sends
+// `retryAfterSeconds` as the Retry-After header.
+export class TooManyRequestsError extends AppError {
+  public readonly retryAfterSeconds: number;
+
+  constructor(retryAfterSeconds: number, message = "Too many requests. Please try again later.") {
+    super(message, 429);
+    this.retryAfterSeconds = Math.max(1, Math.ceil(retryAfterSeconds));
+  }
+}
+
 // 503 Service Unavailable — Downstream infrastructure (database, network) temporarily unavailable
 export class ServiceUnavailableError extends AppError {
   constructor(message = "Service temporarily unavailable") {

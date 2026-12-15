@@ -17,8 +17,35 @@ export type OtpAttemptClaimResult =
  * - ISSUED: a fresh record with a full attempt budget was created.
  * - ROTATED: the active record received a new code; its attempt count was preserved.
  * - LOCKED: the active record has exhausted its attempts; no new code until it expires.
+ * - COOLDOWN: the active code was emailed less than OTP_RESEND_COOLDOWN_MS ago; nothing
+ *   changes and nothing should be sent (SEC-01: stops inbox flooding).
  */
-export type OtpIssueResult = { status: "ISSUED" | "ROTATED" | "LOCKED" };
+export type OtpIssueResult = { status: "ISSUED" | "ROTATED" | "LOCKED" | "COOLDOWN" };
+
+/** SEC-01: minimum time between two code emails for the same active code. */
+export const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+
+/**
+ * Decides what happens to an active (unconsumed, unexpired) code on reissue, before any
+ * write: LOCKED when its attempts are used up, COOLDOWN when it was sent too recently,
+ * otherwise null (rotate it). Callers hold the per-user row lock, so issuance cannot race
+ * itself; attempt claims do not take that lock, so the rotation stays conditional too.
+ */
+function classifyActiveOtpForReissue(
+  active: { attempts: number; maxAttempts: number; sentAt: Date },
+  now: Date,
+): "LOCKED" | "COOLDOWN" | null {
+  if (active.attempts >= active.maxAttempts) return "LOCKED";
+  if (now.getTime() - active.sentAt.getTime() < OTP_RESEND_COOLDOWN_MS) return "COOLDOWN";
+  return null;
+}
+
+const ACTIVE_OTP_REISSUE_SELECT = {
+  id: true,
+  attempts: true,
+  maxAttempts: true,
+  sentAt: true,
+} as const;
 
 function classifyUnavailableOtp(
   record: {
@@ -105,10 +132,12 @@ export class AuthRepository {
    *
    * Serialized per user (row lock on users) so concurrent requests cannot each
    * create a fresh record with a full budget.
-   * - Active (unconsumed, unexpired) code with attempts left: rotate its code and
-   *   expiry in place, preserving the attempt count (ROTATED).
-   * - Active code with attempts exhausted: no new code until it expires (LOCKED).
-   * - Otherwise: invalidate stale codes and create a fresh record (ISSUED).
+   * - Active (unconsumed, unexpired) code with attempts exhausted: no new code until it
+   *   expires (LOCKED).
+   * - Active code emailed less than OTP_RESEND_COOLDOWN_MS ago: unchanged (COOLDOWN).
+   * - Active code otherwise: rotate its code, expiry and sentAt in place, preserving the
+   *   attempt count (ROTATED).
+   * - No active code: invalidate stale codes and create a fresh record (ISSUED).
    */
   async issueVerificationOtp(
     userId: string,
@@ -125,17 +154,20 @@ export class AuthRepository {
       const active = await tx.emailVerification.findFirst({
         where: { userId, consumedAt: null, expiresAt: { gt: now } },
         orderBy: { createdAt: "desc" },
-        select: { id: true },
+        select: ACTIVE_OTP_REISSUE_SELECT,
       });
 
       if (active) {
+        const refused = classifyActiveOtpForReissue(active, now);
+        if (refused) return { status: refused };
+
         const rotated = await tx.emailVerification.updateMany({
           where: {
             id: active.id,
             consumedAt: null,
             attempts: { lt: tx.emailVerification.fields.maxAttempts },
           },
-          data: { otpHash: data.otpHash, expiresAt: data.expiresAt },
+          data: { otpHash: data.otpHash, expiresAt: data.expiresAt, sentAt: now },
         });
         return { status: rotated.count === 1 ? "ROTATED" : "LOCKED" };
       }
@@ -150,6 +182,8 @@ export class AuthRepository {
           userId,
           otpHash: data.otpHash,
           expiresAt: data.expiresAt,
+          // Same (application) clock as the cooldown comparison and expiresAt
+          sentAt: now,
         },
       });
 
@@ -372,9 +406,10 @@ export class AuthRepository {
 
   /**
    * Issues a password reset OTP without resetting an active attempt budget.
-   * Same policy as issueVerificationOtp: serialized per user; rotate the active
-   * code in place (ROTATED), refuse while it is exhausted (LOCKED), otherwise
-   * invalidate stale codes and create a fresh record (ISSUED).
+   * Same policy as issueVerificationOtp: serialized per user; refuse while the active
+   * code is exhausted (LOCKED) or was emailed too recently (COOLDOWN), otherwise rotate
+   * it in place (ROTATED); with no active code, invalidate stale codes and create a fresh
+   * record (ISSUED).
    */
   async issuePasswordResetOtp(
     userId: string,
@@ -391,17 +426,20 @@ export class AuthRepository {
       const active = await tx.passwordReset.findFirst({
         where: { userId, consumedAt: null, expiresAt: { gt: now } },
         orderBy: { createdAt: "desc" },
-        select: { id: true },
+        select: ACTIVE_OTP_REISSUE_SELECT,
       });
 
       if (active) {
+        const refused = classifyActiveOtpForReissue(active, now);
+        if (refused) return { status: refused };
+
         const rotated = await tx.passwordReset.updateMany({
           where: {
             id: active.id,
             consumedAt: null,
             attempts: { lt: tx.passwordReset.fields.maxAttempts },
           },
-          data: { otpHash: data.otpHash, expiresAt: data.expiresAt },
+          data: { otpHash: data.otpHash, expiresAt: data.expiresAt, sentAt: now },
         });
         return { status: rotated.count === 1 ? "ROTATED" : "LOCKED" };
       }
@@ -416,6 +454,8 @@ export class AuthRepository {
           userId,
           otpHash: data.otpHash,
           expiresAt: data.expiresAt,
+          // Same (application) clock as the cooldown comparison and expiresAt
+          sentAt: now,
         },
       });
 

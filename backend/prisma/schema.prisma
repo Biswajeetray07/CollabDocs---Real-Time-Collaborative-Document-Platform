@@ -51,6 +51,9 @@ model EmailVerification {
   attempts    Int       @default(0)
   maxAttempts Int       @default(5)
   consumedAt  DateTime?
+  // SEC-01: when the current code was last emailed (set on issue and on every rotation);
+  // drives the resend cooldown. Not updatedAt, which also changes on every wrong guess.
+  sentAt      DateTime  @default(now())
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -87,6 +90,8 @@ model PasswordReset {
   attempts    Int       @default(0)
   maxAttempts Int       @default(5)
   consumedAt  DateTime?
+  // SEC-01: when the current code was last emailed; drives the resend cooldown.
+  sentAt      DateTime  @default(now())
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
