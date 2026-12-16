@@ -1,12 +1,24 @@
 import { prisma } from "../../lib/prisma.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import type {
+  DocumentVersionKindDTO,
   RawDocumentVersionRecord,
   RawDocumentVersionSummaryRecord,
 } from "./document-version.dto.js";
 import type { RawDocumentContentRecord } from "../document-content/document-content.dto.js";
 import { DEFAULT_LIST_VERSIONS_LIMIT } from "./document-version.validator.js";
 import { documentRepository } from "../documents/document.repository.js";
+import { isJsonEqual } from "../../lib/json-equal.js";
+
+/** True if the ProseMirror JSON has at least one block (an empty document is not worth keeping). */
+function hasContent(content: unknown): boolean {
+  return (
+    typeof content === "object" &&
+    content !== null &&
+    Array.isArray((content as { content?: unknown }).content) &&
+    (content as { content: unknown[] }).content.length > 0
+  );
+}
 
 /**
  * Maximum number of attempts to resolve a concurrent versionNumber allocation collision.
@@ -73,6 +85,34 @@ export interface ListVersionsOptions {
 export type CreateVersionResult =
   | { status: "SUCCESS"; data: RawDocumentVersionRecord }
   | { status: "VERSION_NUMBER_CONFLICT" };
+
+export interface CreateVersionOptions {
+  /** Defaults to MANUAL. */
+  kind?: DocumentVersionKindDTO;
+  name?: string | null;
+}
+
+/**
+ * Result of replacing the automatic version:
+ * - SUCCESS: the previous AUTO version (if any) was deleted and this one inserted.
+ * - UNCHANGED: nothing written; the content is empty or equals the latest version.
+ * - NOT_FOUND: the document no longer exists.
+ */
+export type ReplaceAutoVersionResult =
+  | { status: "SUCCESS"; data: RawDocumentVersionRecord }
+  | { status: "UNCHANGED" }
+  | { status: "NOT_FOUND" }
+  | { status: "VERSION_NUMBER_CONFLICT" };
+
+/** Name of the automatic version a restore keeps, e.g. "Before restoring version 3". */
+export function beforeRestoreVersionName(versionNumber: number): string {
+  return `Before restoring version ${versionNumber}`;
+}
+
+/** Name of the version a restore writes, e.g. "Restored from version 3". */
+export function restoredVersionName(versionNumber: number): string {
+  return `Restored from version ${versionNumber}`;
+}
 
 /**
  * Discriminated result contract for atomic version restore transactions.
@@ -151,9 +191,10 @@ export class DocumentVersionRepository {
    */
   async findLatestByDocumentId(
     documentId: string,
+    options: { excludeAuto?: boolean } = {},
   ): Promise<RawDocumentVersionRecord | null> {
     return prisma.documentVersion.findFirst({
-      where: { documentId },
+      where: options.excludeAuto ? { documentId, kind: { not: "AUTO" } } : { documentId },
       orderBy: { versionNumber: "desc" },
       include: {
         createdBy: {
@@ -211,6 +252,8 @@ export class DocumentVersionRepository {
         id: true,
         documentId: true,
         versionNumber: true,
+        kind: true,
+        name: true,
         createdById: true,
         createdAt: true,
         createdBy: {
@@ -264,6 +307,7 @@ export class DocumentVersionRepository {
     documentId: string,
     content: unknown,
     createdById: string | null,
+    options: CreateVersionOptions = {},
   ): Promise<CreateVersionResult> {
     let attempts = 0;
 
@@ -282,6 +326,8 @@ export class DocumentVersionRepository {
           data: {
             documentId,
             versionNumber: nextVersionNumber,
+            kind: options.kind ?? "MANUAL",
+            name: options.name ?? null,
             content: content as Prisma.InputJsonValue,
             createdById,
           },
@@ -311,6 +357,75 @@ export class DocumentVersionRepository {
   }
 
   /**
+   * AUTOMATIC VERSION: keeps `content` as the document's single AUTO version, replacing the
+   * previous one, so automatic history never grows beyond one entry per document.
+   *
+   * In one transaction, holding the document lock (serializes with restores, content writes and
+   * other replacements of the same document):
+   * 1. Nothing is written if the document is gone (NOT_FOUND), the content is empty, or it equals
+   *    the latest version (UNCHANGED): that state is already in the history.
+   * 2. The previous AUTO version is deleted and the new one inserted with the next number
+   *    (computed before the delete, so a number is never reused). createdById is null: the
+   *    system took it.
+   */
+  async replaceAutoVersion(
+    documentId: string,
+    content: unknown,
+    name: string,
+  ): Promise<ReplaceAutoVersionResult> {
+    if (!hasContent(content)) {
+      return { status: "UNCHANGED" };
+    }
+
+    for (let attempts = 1; attempts <= MAX_VERSION_NUMBER_RETRIES; attempts++) {
+      try {
+        return await prisma.$transaction(
+          async (tx): Promise<ReplaceAutoVersionResult> => {
+            const documentExists = await documentRepository.lockForContentWrite(documentId, tx);
+            if (!documentExists) {
+              return { status: "NOT_FOUND" };
+            }
+
+            const latest = await tx.documentVersion.findFirst({
+              where: { documentId },
+              orderBy: { versionNumber: "desc" },
+              select: { versionNumber: true, content: true },
+            });
+            if (latest && isJsonEqual(latest.content, content)) {
+              return { status: "UNCHANGED" };
+            }
+
+            await tx.documentVersion.deleteMany({ where: { documentId, kind: "AUTO" } });
+            const created = await tx.documentVersion.create({
+              data: {
+                documentId,
+                versionNumber: latest ? latest.versionNumber + 1 : 1,
+                kind: "AUTO",
+                name,
+                content: content as Prisma.InputJsonValue,
+                createdById: null,
+              },
+              include: { createdBy: { select: CREATOR_SELECT } },
+            });
+            return { status: "SUCCESS", data: created };
+          },
+          { maxWait: 10000, timeout: 10000 },
+        );
+      } catch (error) {
+        if (this.isVersionNumberConflict(error) && attempts < MAX_VERSION_NUMBER_RETRIES) {
+          continue;
+        }
+        if (this.isVersionNumberConflict(error)) {
+          return { status: "VERSION_NUMBER_CONFLICT" };
+        }
+        throw error;
+      }
+    }
+
+    return { status: "VERSION_NUMBER_CONFLICT" };
+  }
+
+  /**
    * ATOMIC RESTORE: Restores historical version content into DocumentContent with strict OCC.
    *
    * Database Invariants & Transaction Lifecycle:
@@ -331,11 +446,18 @@ export class DocumentVersionRepository {
    * document → content like document deletion does, and after a successful content update
    * `Document.updatedAt` is set to the same `now` written to `DocumentContent.updatedAt`.
    * Failed restores (VERSION_NOT_FOUND, CONTENT_NOT_FOUND, CONTENT_CONFLICT) write nothing.
+   *
+   * Minimal history (real-time collaboration):
+   * - `expectedRevision` is optional; without it the restore applies to whatever is current.
+   * - The content being replaced is kept as the document's single AUTO version ("Before
+   *   restoring version N"), replacing the previous AUTO, unless it is empty or already equals
+   *   the restored content or the latest version.
+   * - The restore snapshot has kind RESTORE and is named "Restored from version N".
    */
   async restoreVersion(
     documentId: string,
     targetVersionNumber: number,
-    expectedRevision: number,
+    expectedRevision: number | undefined,
     actorUserId: string,
   ): Promise<RestoreVersionResult> {
     let attempts = 0;
@@ -365,15 +487,28 @@ export class DocumentVersionRepository {
             return { status: "VERSION_NOT_FOUND" };
           }
 
-          // 2. Perform atomic conditional update on current DocumentContent (strict OCC)
+          // 1b. The content about to be replaced (kept as the AUTO version below). The
+          //     document lock blocks every other content writer, so it cannot change before
+          //     the update.
+          const previous = await tx.documentContent.findUnique({
+            where: { documentId },
+            select: { content: true },
+          });
+
+          // 2. Perform atomic conditional update on current DocumentContent (OCC when a
+          //    revision was supplied)
           const now = new Date();
           const updatedRecords = await tx.documentContent.updateManyAndReturn({
-            where: {
-              documentId,
-              revision: expectedRevision,
-            },
+            where:
+              expectedRevision === undefined
+                ? { documentId }
+                : { documentId, revision: expectedRevision },
             data: {
               content: targetVersion.content as Prisma.InputJsonValue,
+              // Real-time collaboration: the live Yjs state no longer matches the content.
+              // Cleared here, so the next live session is rebuilt from this JSON; the service
+              // closes any open session (RESET) after the commit.
+              yjsState: null,
               revision: {
                 increment: 1,
               },
@@ -411,13 +546,40 @@ export class DocumentVersionRepository {
             select: { versionNumber: true },
           });
 
-          const nextVersionNumber = latest ? latest.versionNumber + 1 : 1;
+          let nextVersionNumber = latest ? latest.versionNumber + 1 : 1;
+
+          // 4b. Keep the replaced content as the single AUTO version, unless it is empty or
+          //     already in the history (equals the restored version or the latest version)
+          const previousContent = previous?.content;
+          if (hasContent(previousContent) && !isJsonEqual(previousContent, targetVersion.content)) {
+            const latestContent = await tx.documentVersion.findFirst({
+              where: { documentId },
+              orderBy: { versionNumber: "desc" },
+              select: { content: true },
+            });
+            if (!latestContent || !isJsonEqual(latestContent.content, previousContent)) {
+              await tx.documentVersion.deleteMany({ where: { documentId, kind: "AUTO" } });
+              await tx.documentVersion.create({
+                data: {
+                  documentId,
+                  versionNumber: nextVersionNumber,
+                  kind: "AUTO",
+                  name: beforeRestoreVersionName(targetVersionNumber),
+                  content: previousContent as Prisma.InputJsonValue,
+                  createdById: null,
+                },
+              });
+              nextVersionNumber++;
+            }
+          }
 
           // 5. Insert the restore history milestone snapshot
           const restoreVersion = await tx.documentVersion.create({
             data: {
               documentId,
               versionNumber: nextVersionNumber,
+              kind: "RESTORE",
+              name: restoredVersionName(targetVersionNumber),
               content: targetVersion.content as Prisma.InputJsonValue,
               createdById: actorUserId,
             },

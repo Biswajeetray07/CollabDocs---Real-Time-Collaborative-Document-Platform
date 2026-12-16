@@ -435,7 +435,16 @@ Additional observations, verified and judged acceptable:
 
 **Issues:** RT-01 (join/eviction race), SEC-04 (sockets survive password change), RT-02 (no notification or workspace-deletion events), RT-03 (dedup contract).
 
-**Delivery semantics:** At-most-once broadcast after commit, with no replay. Clients must re-fetch over REST on reconnect (keyset pagination supports this). This is acceptable for chat. For future document collaboration, the current OCC `revision` model gives a reconnect anchor, but real-time co-editing will need a different conflict strategy than whole-document PUT.
+**Delivery semantics:** At-most-once broadcast after commit, with no replay. Clients must re-fetch over REST on reconnect (keyset pagination supports this). This is acceptable for chat.
+
+**Real-time collaborative editing — Implemented (2026-12-16; unit, integration and typecheck green; migrations applied to test and dev).** Module `src/modules/collaboration/`, Yjs over the existing Socket.IO server, single instance, no new infrastructure:
+- **Sync and persistence:** `doc:join` / `doc:update` / `doc:leave`; the server keeps the authoritative Y.Doc per open document and persists `DocumentContent.yjsState` plus a ProseMirror JSON snapshot (2s debounce, 10s max wait, on last leave, on shutdown), revision-guarded. Documents with JSON but no Yjs state are seeded by one editor. `PUT /content` returns 409 while a document is live; restore clears `yjsState` and resets the session.
+- **Access:** checked on join and re-checked through post-commit hooks (`collab.hooks.ts`) on delete, membership revocation, role/override changes and restore; join/revocation race closed with an access epoch.
+- **Presence:** y-protocols awareness (`awareness:update`); identity rewritten server-side, per-connection ownership of awareness IDs, 30s timeout swept on the manager's clock.
+- **Token renewal:** `auth:renew` extends a socket's expiry without reconnecting.
+- **Live comments:** REST comment create/edit/delete emit `comment:created|updated|deleted` to everyone with the document open.
+- **Minimal version history:** `DocumentVersion.kind` (MANUAL/AUTO/RESTORE) and `name`. At most one AUTO version per document (content before the first edit after 30 idle minutes, or before a restore), always replaced. Create/restore save the live session first; `expectedRevision` is optional; versions may be named.
+- **Follow-ups:** frontend binding (TipTap Collaboration + caret); verify `yjs-prosemirror.ts` against y-prosemirror output once the editor is bound.
 
 **Scaling note:** `socketsLeave`/room broadcasts are single-process only. That is correct for the current deployment; do not add a Redis adapter until there is more than one instance.
 

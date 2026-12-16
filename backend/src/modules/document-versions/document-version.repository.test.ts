@@ -280,6 +280,7 @@ describe("DocumentVersionRepository.restoreVersion — collision retry (DATA-01)
       documentVersion: {
         findUnique: vi.fn().mockResolvedValue({ ...versionRecord(1), content: { restored: true } }),
         findFirst: vi.fn().mockResolvedValue({ versionNumber: 5 }),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
         create,
       },
       documentContent: {
@@ -430,6 +431,226 @@ describe("DocumentVersionRepository.restoreVersion — collision retry (DATA-01)
       expect(tx1.$queryRaw).toHaveBeenCalledTimes(1);
       expect(tx2.$queryRaw).toHaveBeenCalledTimes(1);
       expect(tx2.document.update).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // ─── Minimal history: optional revision, AUTO before restore, RESTORE kind ──
+  describe("minimal history", () => {
+    function runOnce(tx: ReturnType<typeof makeTx>) {
+      mockTransaction.mockImplementationOnce(async (callback: (t: unknown) => unknown) => callback(tx));
+    }
+
+    it("without expectedRevision, updates whatever revision is current", async () => {
+      const tx = makeTx(vi.fn().mockResolvedValue(versionRecord(6)));
+      runOnce(tx);
+
+      await repository.restoreVersion(DOCUMENT_ID, 1, undefined, ACTOR_ID);
+
+      const [contentArgs] = tx.documentContent.updateManyAndReturn.mock.calls[0]!;
+      expect(contentArgs.where).toEqual({ documentId: DOCUMENT_ID });
+    });
+
+    it("keeps the replaced content as the single AUTO version, then writes the RESTORE version", async () => {
+      const create = vi.fn().mockResolvedValue(versionRecord(7));
+      const tx = makeTx(create);
+      tx.documentContent.findUnique.mockResolvedValueOnce({ content: proseMirror("current") });
+      tx.documentVersion.findFirst
+        .mockResolvedValueOnce({ versionNumber: 5 })
+        .mockResolvedValueOnce({ content: proseMirror("older") });
+      runOnce(tx);
+
+      const result = await repository.restoreVersion(DOCUMENT_ID, 1, undefined, ACTOR_ID);
+
+      expect(result.status).toBe("SUCCESS");
+      expect(tx.documentVersion.deleteMany).toHaveBeenCalledWith({
+        where: { documentId: DOCUMENT_ID, kind: "AUTO" },
+      });
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(create.mock.calls[0][0].data).toMatchObject({
+        versionNumber: 6,
+        kind: "AUTO",
+        name: "Before restoring version 1",
+        content: proseMirror("current"),
+        createdById: null,
+      });
+      expect(create.mock.calls[1][0].data).toMatchObject({
+        versionNumber: 7,
+        kind: "RESTORE",
+        name: "Restored from version 1",
+        content: { restored: true },
+        createdById: ACTOR_ID,
+      });
+      // The old AUTO is deleted before the new one is inserted
+      expect(tx.documentVersion.deleteMany.mock.invocationCallOrder[0]!).toBeLessThan(
+        create.mock.invocationCallOrder[0]!,
+      );
+    });
+
+    it.each([
+      ["the replaced content is empty", { type: "doc", content: [] }, null, { restored: true }],
+      [
+        "the replaced content equals the restored version",
+        proseMirror("same"),
+        null,
+        proseMirror("same"),
+      ],
+      [
+        "the replaced content equals the latest version",
+        proseMirror("same"),
+        proseMirror("same"),
+        { restored: true },
+      ],
+    ])("keeps no AUTO version when %s", async (_label, previous, latestContent, target) => {
+      const create = vi.fn().mockResolvedValue(versionRecord(6));
+      const tx = makeTx(create);
+      tx.documentVersion.findUnique.mockResolvedValue({ ...versionRecord(1), content: target });
+      tx.documentContent.findUnique.mockResolvedValueOnce({ content: previous });
+      tx.documentVersion.findFirst
+        .mockResolvedValueOnce({ versionNumber: 5 })
+        .mockResolvedValueOnce(latestContent ? { content: latestContent } : null);
+      runOnce(tx);
+
+      await repository.restoreVersion(DOCUMENT_ID, 1, 7, ACTOR_ID);
+
+      expect(tx.documentVersion.deleteMany).not.toHaveBeenCalled();
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(create.mock.calls[0][0].data).toMatchObject({ versionNumber: 6, kind: "RESTORE" });
+    });
+  });
+});
+
+function proseMirror(text: string) {
+  return { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] };
+}
+
+describe("DocumentVersionRepository.replaceAutoVersion — one automatic version per document", () => {
+  function makeAutoTx(options: { exists?: boolean; latest?: unknown } = {}) {
+    return {
+      $queryRaw: vi
+        .fn()
+        .mockResolvedValue(options.exists === false ? [] : [{ id: DOCUMENT_ID }]),
+      documentVersion: {
+        findFirst: vi.fn().mockResolvedValue(options.latest ?? null),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+        create: vi.fn().mockResolvedValue({ ...versionRecord(5), kind: "AUTO" }),
+      },
+    };
+  }
+
+  function runOnce(tx: ReturnType<typeof makeAutoTx>) {
+    mockTransaction.mockImplementationOnce(async (callback: (t: unknown) => unknown) => callback(tx));
+  }
+
+  it("writes nothing for empty content (no transaction)", async () => {
+    const result = await repository.replaceAutoVersion(
+      DOCUMENT_ID,
+      { type: "doc", content: [] },
+      "Before last editing session",
+    );
+
+    expect(result).toEqual({ status: "UNCHANGED" });
+    expect(mockTransaction).not.toHaveBeenCalled();
+  });
+
+  it("returns NOT_FOUND when the document is gone", async () => {
+    const tx = makeAutoTx({ exists: false });
+    runOnce(tx);
+
+    const result = await repository.replaceAutoVersion(DOCUMENT_ID, proseMirror("a"), "n");
+
+    expect(result).toEqual({ status: "NOT_FOUND" });
+    expect(tx.documentVersion.create).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing when the content equals the latest version", async () => {
+    const tx = makeAutoTx({ latest: { versionNumber: 4, content: proseMirror("a") } });
+    runOnce(tx);
+
+    const result = await repository.replaceAutoVersion(DOCUMENT_ID, proseMirror("a"), "n");
+
+    expect(result).toEqual({ status: "UNCHANGED" });
+    expect(tx.documentVersion.deleteMany).not.toHaveBeenCalled();
+    expect(tx.documentVersion.create).not.toHaveBeenCalled();
+  });
+
+  it("deletes the previous AUTO version and inserts the new one with the next number", async () => {
+    const tx = makeAutoTx({ latest: { versionNumber: 4, content: proseMirror("old") } });
+    runOnce(tx);
+
+    const result = await repository.replaceAutoVersion(
+      DOCUMENT_ID,
+      proseMirror("new"),
+      "Before last editing session",
+    );
+
+    expect(result.status).toBe("SUCCESS");
+    // The document is locked first
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]!).toBeLessThan(
+      tx.documentVersion.findFirst.mock.invocationCallOrder[0]!,
+    );
+    expect(tx.documentVersion.deleteMany).toHaveBeenCalledWith({
+      where: { documentId: DOCUMENT_ID, kind: "AUTO" },
+    });
+    expect(tx.documentVersion.create.mock.calls[0][0].data).toEqual({
+      documentId: DOCUMENT_ID,
+      versionNumber: 5,
+      kind: "AUTO",
+      name: "Before last editing session",
+      content: proseMirror("new"),
+      createdById: null,
+    });
+  });
+
+  it("numbers the first version of a document 1", async () => {
+    const tx = makeAutoTx();
+    runOnce(tx);
+
+    await repository.replaceAutoVersion(DOCUMENT_ID, proseMirror("a"), "n");
+
+    expect(tx.documentVersion.create.mock.calls[0][0].data.versionNumber).toBe(1);
+  });
+
+  it("retries a version-number collision in a fresh transaction", async () => {
+    const tx1 = makeAutoTx({ latest: { versionNumber: 4, content: proseMirror("old") } });
+    tx1.documentVersion.create.mockRejectedValue(adapterUniqueViolation({ index: VERSION_INDEX }));
+    const tx2 = makeAutoTx({ latest: { versionNumber: 5, content: proseMirror("old") } });
+    runOnce(tx1);
+    runOnce(tx2);
+
+    const result = await repository.replaceAutoVersion(DOCUMENT_ID, proseMirror("new"), "n");
+
+    expect(result.status).toBe("SUCCESS");
+    expect(tx2.documentVersion.create.mock.calls[0][0].data.versionNumber).toBe(6);
+  });
+});
+
+describe("DocumentVersionRepository.createVersion — kind and name", () => {
+  it("defaults to an unnamed MANUAL version", async () => {
+    mockFindFirst.mockResolvedValue(null);
+    mockCreate.mockResolvedValue(versionRecord(1));
+
+    await repository.createVersion(DOCUMENT_ID, { v: 1 }, ACTOR_ID);
+
+    expect(mockCreate.mock.calls[0][0].data).toMatchObject({ kind: "MANUAL", name: null });
+  });
+
+  it("stores the given kind and name", async () => {
+    mockFindFirst.mockResolvedValue(null);
+    mockCreate.mockResolvedValue(versionRecord(1));
+
+    await repository.createVersion(DOCUMENT_ID, { v: 1 }, ACTOR_ID, { name: "Final draft" });
+
+    expect(mockCreate.mock.calls[0][0].data).toMatchObject({ kind: "MANUAL", name: "Final draft" });
+  });
+
+  it("can find the latest version ignoring the AUTO one", async () => {
+    mockFindFirst.mockResolvedValue(null);
+
+    await repository.findLatestByDocumentId(DOCUMENT_ID, { excludeAuto: true });
+
+    expect(mockFindFirst.mock.calls[0][0].where).toEqual({
+      documentId: DOCUMENT_ID,
+      kind: { not: "AUTO" },
     });
   });
 });

@@ -17,6 +17,7 @@ import {
   notificationSocketEmitter,
   type NotificationSocketEmitterInterface,
 } from "../notifications/notification.socket-emitter.js";
+import { collaborationHooks } from "../collaboration/collab.hooks.js";
 
 export class MembershipService {
   constructor(
@@ -166,9 +167,11 @@ export class MembershipService {
       return { member: toWorkspaceMemberDTO(updated), notification };
     });
 
-    // 10. Post-commit: push the persisted notification to the target's personal room (RT-02)
+    // 10. Post-commit: push the persisted notification to the target's personal room (RT-02),
+    //     and re-evaluate the target's edit permission in open documents (no-op unchanged role)
     if (notification) {
       this.notificationEmitter.emitNotificationsCreated([notification]);
+      collaborationHooks.memberAccessChanged(workspaceId, targetUserId);
     }
 
     return member;
@@ -369,6 +372,9 @@ export class MembershipService {
     if (notification) {
       this.notificationEmitter.emitNotificationsCreated([notification]);
     }
+    // Both roles changed (OWNER → ADMIN, member → OWNER): re-evaluate them in open documents
+    collaborationHooks.memberAccessChanged(workspaceId, input.userId);
+    collaborationHooks.memberAccessChanged(workspaceId, actorUserId);
 
     return member;
   }

@@ -21,6 +21,7 @@ import { WorkspaceRole, CommentTargetType, Prisma } from "../../generated/prisma
 import { NotFoundError, ForbiddenError } from "../../errors/app.error.js";
 import { prisma } from "../../lib/prisma.js";
 import { documentAccessService } from "../document-access/document-access.service.js";
+import { collaborationHooks } from "../collaboration/collab.hooks.js";
 
 export class DocumentService {
   /**
@@ -280,6 +281,9 @@ export class DocumentService {
         timeout: 10000,
       },
     );
+
+    // Post-commit: close the live editing session, if any (its unsaved edits are discarded)
+    collaborationHooks.documentsDeleted([documentId]);
 
     return { message: "Document deleted successfully" };
   }

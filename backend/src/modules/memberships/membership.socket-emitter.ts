@@ -1,6 +1,7 @@
 import { getIO, getUserRoom } from "../../lib/socket.js";
 import { getWorkspaceChatRoom } from "../workspace-chat/workspace-chat.socket.js";
 import { logger } from "../../lib/logger.js";
+import { collaborationHooks } from "../collaboration/collab.hooks.js";
 
 // ─── Event Payloads ──────────────────────────────────────────────────────────
 
@@ -55,6 +56,10 @@ export class MembershipSocketEmitter implements MembershipSocketEmitterInterface
         "Failed to evict user sockets from workspace chat room",
       );
     }
+
+    // ─── Operation A2: Remove the user from the workspace's live editing sessions ──
+    //     (best-effort and never throws: see collaborationHooks)
+    collaborationHooks.membershipRevoked(workspaceId, userId);
 
     // ─── Operation B: Notify the user in their personal room ────────────────────
     try {

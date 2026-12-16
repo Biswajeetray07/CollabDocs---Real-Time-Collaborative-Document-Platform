@@ -10,7 +10,9 @@ import { documentRepository } from "../documents/document.repository.js";
 export type UpdateContentResult =
   | { status: "SUCCESS"; data: DocumentContent }
   | { status: "NOT_FOUND" }
-  | { status: "CONFLICT"; currentRevision: number };
+  | { status: "CONFLICT"; currentRevision: number }
+  /** The document is edited live (it has Yjs state): its content is written by the session. */
+  | { status: "LIVE_DOCUMENT" };
 
 export class DocumentContentRepository {
   /**
@@ -77,10 +79,13 @@ export class DocumentContentRepository {
 
         // 2. Revision-guarded content update; one timestamp for content and document
         const now = new Date();
+        //    Real-time collaboration: only while the document has no live Yjs state. Once it has
+        //    one, a JSON write here would be overwritten by (or diverge from) the live session.
         const updatedRecords = await tx.documentContent.updateManyAndReturn({
           where: {
             documentId,
             revision: expectedRevision,
+            yjsState: null,
           },
           data: {
             content: content as Prisma.InputJsonValue,
@@ -100,7 +105,7 @@ export class DocumentContentRepository {
           return { status: "SUCCESS", data: updatedRecords[0] };
         }
 
-        // Update matched 0 rows. Distinguish between missing record and stale revision.
+        // Update matched 0 rows. Distinguish missing record, live document and stale revision.
         const current = await tx.documentContent.findUnique({
           where: { documentId },
           select: { revision: true },
@@ -108,6 +113,14 @@ export class DocumentContentRepository {
 
         if (!current) {
           return { status: "NOT_FOUND" };
+        }
+
+        const isLive =
+          (await tx.documentContent.count({
+            where: { documentId, yjsState: { not: null } },
+          })) > 0;
+        if (isLive) {
+          return { status: "LIVE_DOCUMENT" };
         }
 
         return { status: "CONFLICT", currentRevision: current.revision };

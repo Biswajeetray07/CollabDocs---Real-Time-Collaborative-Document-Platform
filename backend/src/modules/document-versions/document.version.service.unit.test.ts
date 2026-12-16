@@ -5,7 +5,11 @@ import { documentRepository } from "../documents/document.repository.js";
 import { documentAccessService } from "../document-access/document-access.service.js";
 import { documentContentRepository } from "../document-content/document-content.repository.js";
 import { documentVersionRepository } from "./document-version.repository.js";
-import { DocumentVersionService } from "./document-version.service.js";
+import { AUTO_VERSION_NAME, DocumentVersionService } from "./document-version.service.js";
+import {
+  registerCollaborationHooks,
+  type CollaborationHooks,
+} from "../collaboration/collab.hooks.js";
 
 // These tests isolate service-level result-to-error mapping. Repository and
 // access behavior are covered by the real-PostgreSQL integration suite.
@@ -34,6 +38,7 @@ vi.mock("./document-version.repository.js", () => ({
     restoreVersion: vi.fn(),
     listVersions: vi.fn(),
     findByVersionNumber: vi.fn(),
+    replaceAutoVersion: vi.fn(),
   },
 }));
 
@@ -176,4 +181,155 @@ describe("DocumentVersionService — non-members cannot infer document existence
       expect(documentVersionRepository.createVersion).not.toHaveBeenCalled();
     },
   );
+});
+
+// ─── Minimal history with real-time collaboration ────────────────────────────
+
+function proseMirror(text: string) {
+  return { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] };
+}
+
+function versionRecord(versionNumber: number, content: unknown, extra: object = {}) {
+  return {
+    id: `version-${versionNumber}`,
+    documentId: DOCUMENT_ID,
+    versionNumber,
+    content,
+    createdById: ACTOR_ID,
+    createdAt: new Date("2026-12-01T00:00:00.000Z"),
+    createdBy: null,
+    ...extra,
+  };
+}
+
+/** Registers a hook target whose flushDocument records when it ran. */
+function withFlushHook() {
+  const calls: string[] = [];
+  const target = {
+    documentsDeleted: vi.fn(),
+    workspaceDeleted: vi.fn(),
+    membershipRevoked: vi.fn(),
+    memberAccessChanged: vi.fn(),
+    documentContentReset: vi.fn(),
+    commentChanged: vi.fn(),
+    flushDocument: vi.fn<CollaborationHooks["flushDocument"]>(async (documentId) => {
+      calls.push(`flush:${documentId}`);
+    }),
+  };
+  const unregister = registerCollaborationHooks(target);
+  return { target, calls, unregister };
+}
+
+describe("DocumentVersionService.createVersion — live documents", () => {
+  beforeEach(() => {
+    vi.mocked(documentContentRepository.findByDocumentId).mockImplementation(async () => ({
+      id: "content-1",
+      documentId: DOCUMENT_ID,
+      content: proseMirror("current"),
+      revision: 9,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }) as never);
+    vi.mocked(documentVersionRepository.findLatestByDocumentId).mockResolvedValue(null);
+    vi.mocked(documentVersionRepository.createVersion).mockResolvedValue({
+      status: "SUCCESS",
+      data: versionRecord(3, proseMirror("current"), { kind: "MANUAL", name: "Final draft" }),
+    });
+  });
+
+  it("saves the live session before reading the content", async () => {
+    const { target, unregister } = withFlushHook();
+    try {
+      await service.createVersion(DOCUMENT_ID, ACTOR_ID, {});
+
+      expect(target.flushDocument).toHaveBeenCalledWith(DOCUMENT_ID);
+      expect(target.flushDocument.mock.invocationCallOrder[0]!).toBeLessThan(
+        vi.mocked(documentContentRepository.findByDocumentId).mock.invocationCallOrder[0]!,
+      );
+    } finally {
+      unregister();
+    }
+  });
+
+  it("accepts a request without expectedRevision and stores the optional name as MANUAL", async () => {
+    const result = await service.createVersion(DOCUMENT_ID, ACTOR_ID, { name: "Final draft" });
+
+    expect(result.isDuplicate).toBe(false);
+    expect(result.version).toMatchObject({ kind: "MANUAL", name: "Final draft" });
+    expect(documentVersionRepository.createVersion).toHaveBeenCalledWith(
+      DOCUMENT_ID,
+      proseMirror("current"),
+      ACTOR_ID,
+      { kind: "MANUAL", name: "Final draft" },
+    );
+  });
+
+  it("still rejects a stale expectedRevision when one is sent", async () => {
+    await expect(
+      service.createVersion(DOCUMENT_ID, ACTOR_ID, { expectedRevision: 8 }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(documentVersionRepository.createVersion).not.toHaveBeenCalled();
+  });
+
+  it("compares against the latest version that is not the automatic one", async () => {
+    vi.mocked(documentVersionRepository.findLatestByDocumentId).mockResolvedValue(
+      versionRecord(2, proseMirror("current")) as never,
+    );
+
+    const result = await service.createVersion(DOCUMENT_ID, ACTOR_ID, {});
+
+    expect(documentVersionRepository.findLatestByDocumentId).toHaveBeenCalledWith(DOCUMENT_ID, {
+      excludeAuto: true,
+    });
+    expect(result.isDuplicate).toBe(true);
+    expect(result.version).toMatchObject({ versionNumber: 2, kind: "MANUAL", name: null });
+    expect(documentVersionRepository.createVersion).not.toHaveBeenCalled();
+  });
+});
+
+describe("DocumentVersionService.restoreVersion — live documents", () => {
+  it("saves the live session first and passes an omitted expectedRevision through", async () => {
+    vi.mocked(documentVersionRepository.restoreVersion).mockResolvedValue({
+      status: "VERSION_NOT_FOUND",
+    });
+    const { target, unregister } = withFlushHook();
+    try {
+      await expect(service.restoreVersion(DOCUMENT_ID, 2, ACTOR_ID, {})).rejects.toBeInstanceOf(
+        NotFoundError,
+      );
+
+      expect(target.flushDocument).toHaveBeenCalledWith(DOCUMENT_ID);
+      expect(target.flushDocument.mock.invocationCallOrder[0]!).toBeLessThan(
+        vi.mocked(documentVersionRepository.restoreVersion).mock.invocationCallOrder[0]!,
+      );
+      expect(documentVersionRepository.restoreVersion).toHaveBeenCalledWith(
+        DOCUMENT_ID,
+        2,
+        undefined,
+        ACTOR_ID,
+      );
+      // Nothing was restored: the session is left alone
+      expect(target.documentContentReset).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+    }
+  });
+});
+
+describe("DocumentVersionService.createAutoVersion", () => {
+  it("replaces the automatic version under its fixed name and reports the outcome", async () => {
+    vi.mocked(documentVersionRepository.replaceAutoVersion).mockResolvedValue({
+      status: "UNCHANGED",
+    });
+
+    const status = await service.createAutoVersion(DOCUMENT_ID, proseMirror("before"));
+
+    expect(status).toBe("UNCHANGED");
+    expect(AUTO_VERSION_NAME).toBe("Before last editing session");
+    expect(documentVersionRepository.replaceAutoVersion).toHaveBeenCalledWith(
+      DOCUMENT_ID,
+      proseMirror("before"),
+      AUTO_VERSION_NAME,
+    );
+  });
 });

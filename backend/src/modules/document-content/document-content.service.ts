@@ -113,6 +113,12 @@ export class DocumentContentService {
       throw new NotFoundError("Document content not found");
     }
 
+    if (result.status === "LIVE_DOCUMENT") {
+      throw new ConflictError(
+        "This document is edited in real time. Save changes through the live editing session.",
+      );
+    }
+
     // result.status === "CONFLICT"
     throw new ConflictError(
       `Conflict: document content has been modified by another session. Expected revision ${input.revision}, but current revision is ${result.currentRevision}. Please refresh and reapply your changes.`,

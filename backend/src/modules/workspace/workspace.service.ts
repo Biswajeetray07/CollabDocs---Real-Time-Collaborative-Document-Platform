@@ -15,6 +15,7 @@ import { WorkspaceRole, Prisma } from "../../generated/prisma/client.js";
 import { NotFoundError, ForbiddenError } from "../../errors/app.error.js";
 import { membershipSocketEmitter } from "../memberships/membership.socket-emitter.js";
 import { logger } from "../../lib/logger.js";
+import { collaborationHooks } from "../collaboration/collab.hooks.js";
 
 export class WorkspaceService {
   /**
@@ -195,6 +196,8 @@ export class WorkspaceService {
     //    A membership created by a concurrent invitation acceptance after the membership lock
     //    above is removed by the cascade but is not in this list (accepted limitation; the
     //    DATA-08 lock strategy is unchanged).
+    //    Live editing sessions of the workspace's documents are closed first.
+    collaborationHooks.workspaceDeleted(workspaceId);
     for (const memberUserId of memberUserIds) {
       try {
         await membershipSocketEmitter.emitMembershipRevoked(

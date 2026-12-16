@@ -39,6 +39,8 @@ function makeTx(documentExists = true) {
     documentContent: {
       updateManyAndReturn: vi.fn().mockResolvedValue([]),
       findUnique: vi.fn().mockResolvedValue(null),
+      // Real-time collaboration: rows with live Yjs state (0 = not a live document)
+      count: vi.fn().mockResolvedValue(0),
     },
     document: { update: vi.fn().mockResolvedValue({ id: DOCUMENT_ID }) },
   };
@@ -99,7 +101,7 @@ describe("DocumentContentRepository.updateWithRevision (API-08)", () => {
 
     const [contentArgs] = tx.documentContent.updateManyAndReturn.mock.calls[0]!;
     expect(contentArgs).toEqual({
-      where: { documentId: DOCUMENT_ID, revision: 3 },
+      where: { documentId: DOCUMENT_ID, revision: 3, yjsState: null },
       data: {
         content: { v: 4 },
         revision: { increment: 1 },
@@ -136,6 +138,19 @@ describe("DocumentContentRepository.updateWithRevision (API-08)", () => {
     expect(tx.documentContent.findUnique).toHaveBeenCalledWith({
       where: { documentId: DOCUMENT_ID },
       select: { revision: true },
+    });
+    expect(tx.document.update).not.toHaveBeenCalled();
+  });
+
+  it("LIVE_DOCUMENT: a document with live Yjs state refuses REST writes without touching anything", async () => {
+    tx.documentContent.findUnique.mockResolvedValue({ revision: 3 });
+    tx.documentContent.count.mockResolvedValue(1);
+
+    const result = await repository.updateWithRevision(DOCUMENT_ID, 3, { v: 4 });
+
+    expect(result).toEqual({ status: "LIVE_DOCUMENT" });
+    expect(tx.documentContent.count).toHaveBeenCalledWith({
+      where: { documentId: DOCUMENT_ID, yjsState: { not: null } },
     });
     expect(tx.document.update).not.toHaveBeenCalled();
   });

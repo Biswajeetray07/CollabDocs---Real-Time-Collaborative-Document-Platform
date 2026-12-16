@@ -80,6 +80,7 @@ function makeContentRecord(overrides?: {
     documentId: overrides?.documentId ?? DOCUMENT_ID,
     content: overrides?.content ?? {},
     revision: overrides?.revision ?? 1,
+    yjsState: null,
     createdAt: overrides?.createdAt ?? NOW,
     updatedAt: overrides?.updatedAt ?? NOW,
   };
