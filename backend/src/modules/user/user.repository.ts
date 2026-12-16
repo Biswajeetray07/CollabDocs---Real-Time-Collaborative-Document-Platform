@@ -18,6 +18,21 @@ export class UserRepository {
       },
     });
   }
+
+  /** Throws Prisma P2025 if the user no longer exists. */
+  async updateName(id: string, name: string) {
+    return prisma.user.update({
+      where: { id },
+      data: { name },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        isEmailVerified: true,
+        createdAt: true,
+      },
+    });
+  }
 }
 
 export const userRepository = new UserRepository();

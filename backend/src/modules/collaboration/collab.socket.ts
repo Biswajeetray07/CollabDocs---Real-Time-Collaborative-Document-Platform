@@ -46,12 +46,15 @@ function fail(
 
 /** Adapts a Socket.IO socket to the session manager's client interface. */
 function toCollaborationClient(socket: Socket, userId: string): CollaborationClient {
-  // Set by socket auth from the database (never from a payload)
-  const name = socket.data?.user?.name;
   return {
     id: socket.id,
     userId,
-    displayName: typeof name === "string" ? name : "",
+    // Read on each use: set by socket auth from the database (never from a payload) and
+    // refreshed when the user renames themselves (user.socket-sync.ts)
+    get displayName() {
+      const name = socket.data?.user?.name;
+      return typeof name === "string" ? name : "";
+    },
     isConnected: () => socket.connected,
     send: (event, payload) => {
       socket.emit(event, payload);
