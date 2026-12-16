@@ -39,6 +39,7 @@ model User {
   invitationsReceived     WorkspaceInvitation[]    @relation("WorkspaceInvitationsReceived")
   chatMessagesSent        WorkspaceChatMessage[]   @relation("ChatMessageSender")
   workspaceChatReadStates WorkspaceChatReadState[]
+  documentVisits          DocumentVisit[]
 
   @@map("users")
 }
@@ -210,11 +211,28 @@ model Document {
   versions                 DocumentVersion[]
   notifications            Notification[]
   referencedInChatMessages WorkspaceChatMessage[]
+  visits                   DocumentVisit[]
 
   @@index([workspaceId])
   @@index([folderId])
   @@index([createdById])
   @@map("documents")
+}
+
+/// Recent documents: when each user last opened each document (one row per pair, so it
+/// stays small). Written by recent-document.repository.ts at most once a minute per pair.
+model DocumentVisit {
+  userId       String
+  documentId   String
+  lastOpenedAt DateTime @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@id([userId, documentId])
+  @@index([userId, lastOpenedAt(sort: Desc)])
+  @@index([documentId])
+  @@map("document_visits")
 }
 
 model DocumentContent {

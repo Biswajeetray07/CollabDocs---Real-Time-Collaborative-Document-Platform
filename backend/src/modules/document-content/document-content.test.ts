@@ -3,6 +3,7 @@ import { DocumentContentService } from "./document-content.service.js";
 import { documentContentRepository } from "./document-content.repository.js";
 import { documentRepository } from "../documents/document.repository.js";
 import { documentAccessService } from "../document-access/document-access.service.js";
+import { recentDocumentService } from "../recent-documents/recent-document.service.js";
 import {
   NotFoundError,
   ForbiddenError,
@@ -36,12 +37,19 @@ vi.mock("../document-access/document-access.service.js", () => ({
   },
 }));
 
+vi.mock("../recent-documents/recent-document.service.js", () => ({
+  recentDocumentService: {
+    recordOpen: vi.fn(),
+  },
+}));
+
 // ---------------------------------------------------------------------------
 // Typed mock helpers
 // ---------------------------------------------------------------------------
 const mockContentRepo = vi.mocked(documentContentRepository);
 const mockDocRepo = vi.mocked(documentRepository);
 const mockAccessService = vi.mocked(documentAccessService);
+const mockRecentService = vi.mocked(recentDocumentService);
 
 // ---------------------------------------------------------------------------
 // Shared test fixtures
@@ -192,6 +200,26 @@ describe("getContent — successful read", () => {
       expect(result.documentId).toBe(DOCUMENT_ID);
     },
   );
+
+  it("records the open for recent documents after a successful read", async () => {
+    mockDocRepo.findByIdForMember.mockResolvedValue(makeDocument());
+    mockAccessService.resolveDocumentAccess.mockResolvedValue(makeAccess({ canRead: true }));
+    mockContentRepo.findByDocumentId.mockResolvedValue(makeContentRecord());
+
+    await service.getContent(DOCUMENT_ID, ACTOR_USER_ID);
+
+    expect(mockRecentService.recordOpen).toHaveBeenCalledTimes(1);
+    expect(mockRecentService.recordOpen).toHaveBeenCalledWith(ACTOR_USER_ID, DOCUMENT_ID);
+  });
+
+  it("does not record an open when the content row is missing", async () => {
+    mockDocRepo.findByIdForMember.mockResolvedValue(makeDocument());
+    mockAccessService.resolveDocumentAccess.mockResolvedValue(makeAccess({ canRead: true }));
+    mockContentRepo.findByDocumentId.mockResolvedValue(null);
+
+    await expect(service.getContent(DOCUMENT_ID, ACTOR_USER_ID)).rejects.toThrow(NotFoundError);
+    expect(mockRecentService.recordOpen).not.toHaveBeenCalled();
+  });
 });
 
 // ===========================================================================
@@ -323,6 +351,14 @@ describe("getContent — permission enforcement", () => {
 
     expect(mockContentRepo.getOrCreate).not.toHaveBeenCalled();
     expect(mockContentRepo.findByDocumentId).not.toHaveBeenCalled();
+    expect(mockRecentService.recordOpen).not.toHaveBeenCalled();
+  });
+
+  it("does not record an open for a document the user cannot see (404)", async () => {
+    mockDocRepo.findByIdForMember.mockResolvedValue(null);
+
+    await expect(service.getContent(DOCUMENT_ID, ACTOR_USER_ID)).rejects.toThrow(NotFoundError);
+    expect(mockRecentService.recordOpen).not.toHaveBeenCalled();
   });
 });
 

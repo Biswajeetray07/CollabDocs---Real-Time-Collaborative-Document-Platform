@@ -422,6 +422,8 @@ Additional observations, verified and judged acceptable:
 
 **Profile update — Implemented (2026-12-17; unit, integration and typecheck green; no migration).** `PATCH /api/users/me` with body `{ name }`: trimmed, 2–50 characters (same rules as registration), strict (unknown fields → 400). Email stays read-only; changing it needs a re-verification flow. A user deleted mid-request gets 404 "User not found" (P2025). After the write, the name cached on the user's open sockets is refreshed (`user/user.socket-sync.ts`, single-process). The collaboration client now reads `displayName` on each use, so collaborators see the new name on the next cursor update without a reconnect.
 
+**Recent documents — Implemented (2026-12-17; unit, integration and typecheck green; migration `20261217120000_add_document_visits` applied to test and dev).** Module `src/modules/recent-documents/`. Table `document_visits` holds one row per user/document pair (`lastOpenedAt`, composite key, cascades on user or document delete). A visit is recorded after a successful content read and after a successful live `doc:join` — only once access has been checked, fire-and-forget (never delays or fails the read), and rewritten at most once a minute per pair by a single `INSERT … ON CONFLICT … WHERE` statement. `GET /api/documents/recent?limit=` (1–50, default 20) lists them newest first, restricted to workspaces the user currently belongs to (rows from a workspace the user left stay but are hidden).
+
 ---
 
 ## 9. Real-Time Communication Findings
