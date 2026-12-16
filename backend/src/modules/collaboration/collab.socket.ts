@@ -1,5 +1,6 @@
 import type { Socket } from "socket.io";
 import { logger } from "../../lib/logger.js";
+import { recentDocumentService } from "../recent-documents/recent-document.service.js";
 import { safeAck, type SocketResponse } from "../workspace-chat/workspace-chat.socket.js";
 import {
   awarenessUpdatePayloadSchema,
@@ -106,6 +107,8 @@ export function registerCollaborationSocketHandlers(
             { userId, documentId, socketId: socket.id, canEdit: outcome.data.canEdit },
             "User joined collaborative document",
           );
+          // Recent documents (best-effort, not awaited)
+          void recentDocumentService.recordOpen(userId, documentId);
           reply<DocJoinResult>(ack, { success: true, data: outcome.data });
           return;
         case "NOT_FOUND":

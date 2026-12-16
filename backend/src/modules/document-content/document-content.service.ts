@@ -4,6 +4,7 @@ import { documentAccessService } from "../document-access/document-access.servic
 import { NotFoundError, ForbiddenError, ConflictError } from "../../errors/app.error.js";
 import { toDocumentContentDTO, type DocumentContentDTO } from "./document-content.dto.js";
 import type { UpdateDocumentContentInput } from "./document-content.validator.js";
+import { recentDocumentService } from "../recent-documents/recent-document.service.js";
 
 export class DocumentContentService {
   /**
@@ -61,6 +62,9 @@ export class DocumentContentService {
     if (!contentRecord) {
       throw new NotFoundError("Document content not found");
     }
+
+    // Recent documents (best-effort, not awaited: never delays or fails the read)
+    void recentDocumentService.recordOpen(actorUserId, documentId);
 
     return toDocumentContentDTO(contentRecord);
   }
