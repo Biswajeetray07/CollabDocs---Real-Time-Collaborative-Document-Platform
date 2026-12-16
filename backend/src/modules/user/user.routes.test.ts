@@ -3,15 +3,23 @@ import type http from "node:http";
 import app from "../../app.js";
 import { prisma } from "../../lib/prisma.js";
 import { signAccessToken } from "../../lib/jwt.js";
+import { Prisma } from "../../generated/prisma/client.js";
+import { syncConnectedUserName } from "./user.socket-sync.js";
 
-// Real route, authenticate middleware, controller, service and DTO mapping.
-// Only the database client is mocked, so authenticate can load the user.
+// Real route, authenticate middleware, validation, controller, service and DTO mapping.
+// Only the database client (and the socket refresh, which needs a Socket.IO server) is mocked.
 vi.mock("../../lib/prisma.js", () => {
-  const client = { user: { findUnique: vi.fn() } };
+  const client = { user: { findUnique: vi.fn(), update: vi.fn() } };
   return { prisma: client, default: client };
 });
 
+vi.mock("./user.socket-sync.js", () => ({
+  syncConnectedUserName: vi.fn(),
+}));
+
 const mockFindUnique = vi.mocked(prisma.user.findUnique) as unknown as ReturnType<typeof vi.fn>;
+const mockUpdate = vi.mocked(prisma.user.update) as unknown as ReturnType<typeof vi.fn>;
+const mockSync = vi.mocked(syncConnectedUserName);
 
 const USER_ID = "00000000-0000-4000-8000-000000000001";
 const CREATED_AT = new Date("2026-10-01T09:30:00.000Z");
@@ -35,6 +43,14 @@ let baseUrl: string;
 
 function getMe(headers: Record<string, string> = {}) {
   return fetch(`${baseUrl}/api/users/me`, { headers });
+}
+
+function patchMe(body: unknown, headers: Record<string, string> = {}) {
+  return fetch(`${baseUrl}/api/users/me`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
 }
 
 function authHeader() {
@@ -132,5 +148,88 @@ describe("GET /api/users/me", () => {
     expect(mockFindUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: USER_ID } }),
     );
+  });
+});
+
+describe("PATCH /api/users/me", () => {
+  beforeEach(() => {
+    mockFindUnique.mockResolvedValue(userRecord());
+    mockSync.mockResolvedValue(undefined);
+  });
+
+  it("updates the trimmed name and returns the profile in the standard envelope", async () => {
+    mockUpdate.mockResolvedValue(userRecord({ name: "New Name" }));
+
+    const res = await patchMe({ name: "  New Name  " }, authHeader());
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body).toEqual({
+      success: true,
+      data: {
+        id: USER_ID,
+        email: "member@example.com",
+        name: "New Name",
+        isEmailVerified: true,
+        createdAt: CREATED_AT.toISOString(),
+      },
+    });
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: USER_ID }, data: { name: "New Name" } }),
+    );
+    expect(mockSync).toHaveBeenCalledWith(USER_ID, "New Name");
+  });
+
+  it("never exposes passwordHash or tokenVersion in the response", async () => {
+    mockUpdate.mockResolvedValue(userRecord({ name: "New Name" }));
+
+    const res = await patchMe({ name: "New Name" }, authHeader());
+    const raw = await res.text();
+
+    expect(res.status).toBe(200);
+    expect(raw).not.toContain("should-never-be-returned");
+    expect(raw).not.toContain("tokenVersion");
+  });
+
+  it.each([
+    ["a name that is too short", { name: "A" }],
+    ["a missing name", {}],
+    ["an attempt to change the email", { name: "New Name", email: "other@example.com" }],
+  ])("rejects %s with 400 and writes nothing", async (_label, payload) => {
+    const res = await patchMe(payload, authHeader());
+    const body = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(body.success).toBe(false);
+    expect(body.error.message).toBe("Validation failed");
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(mockSync).not.toHaveBeenCalled();
+  });
+
+  it("rejects a request without an access token with 401 and writes nothing", async () => {
+    const res = await patchMe({ name: "New Name" });
+
+    expect(res.status).toBe(401);
+    expect(mockFindUnique).not.toHaveBeenCalled();
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 User not found when the account is deleted between authentication and the write", async () => {
+    mockUpdate.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError("No record was found for an update.", {
+        code: "P2025",
+        clientVersion: "7.10.0",
+      }),
+    );
+
+    const res = await patchMe({ name: "New Name" }, authHeader());
+    const body = await res.json();
+
+    expect(res.status).toBe(404);
+    expect(body).toEqual({
+      success: false,
+      error: { message: "User not found", statusCode: 404 },
+    });
+    expect(mockSync).not.toHaveBeenCalled();
   });
 });

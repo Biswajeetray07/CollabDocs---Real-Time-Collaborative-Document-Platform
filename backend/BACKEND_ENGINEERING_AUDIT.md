@@ -420,6 +420,8 @@ Additional observations, verified and judged acceptable:
 - Invitations created by an OWNER/ADMIN who is later removed or demoted remain acceptable. Consider whether a pending invitation should be cancelled when the inviter loses authority.
 - `transferOwnership` notifies only the new owner; the demoted former owner gets no notification.
 
+**Profile update — Implemented (2026-12-17; unit, integration and typecheck green; no migration).** `PATCH /api/users/me` with body `{ name }`: trimmed, 2–50 characters (same rules as registration), strict (unknown fields → 400). Email stays read-only; changing it needs a re-verification flow. A user deleted mid-request gets 404 "User not found" (P2025). After the write, the name cached on the user's open sockets is refreshed (`user/user.socket-sync.ts`, single-process). The collaboration client now reads `displayName` on each use, so collaborators see the new name on the next cursor update without a reconnect.
+
 ---
 
 ## 9. Real-Time Communication Findings
