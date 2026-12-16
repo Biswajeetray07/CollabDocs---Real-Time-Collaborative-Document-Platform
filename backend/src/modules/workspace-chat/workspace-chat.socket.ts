@@ -19,16 +19,21 @@ export interface SocketSuccessResponse<T> {
   data: T;
 }
 
-export interface SocketErrorResponse {
+export type SocketErrorCode = "VALIDATION_ERROR" | "NOT_FOUND" | "UNAUTHORIZED" | "INTERNAL_ERROR";
+
+/** `C`: the error codes an event can return (other modules widen the default set). */
+export interface SocketErrorResponse<C extends string = SocketErrorCode> {
   success: false;
   error: {
-    code: "VALIDATION_ERROR" | "NOT_FOUND" | "UNAUTHORIZED" | "INTERNAL_ERROR";
+    code: C;
     message: string;
     details?: unknown;
   };
 }
 
-export type SocketResponse<T> = SocketSuccessResponse<T> | SocketErrorResponse;
+export type SocketResponse<T, C extends string = SocketErrorCode> =
+  | SocketSuccessResponse<T>
+  | SocketErrorResponse<C>;
 
 export interface ChatJoinData {
   room: string;
@@ -47,7 +52,10 @@ export interface ChatLeaveData {
  * - Handles missing or non-function callbacks without throwing.
  * - Catches any synchronous error inside the client's callback.
  */
-export function safeAck<T>(ack: unknown, response: SocketResponse<T>): void {
+export function safeAck<T, C extends string = SocketErrorCode>(
+  ack: unknown,
+  response: SocketResponse<T, C>,
+): void {
   if (typeof ack === "function") {
     try {
       ack(response);

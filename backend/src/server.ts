@@ -5,7 +5,7 @@ import prisma, { pool } from "./lib/prisma.js";
 import { logger } from "./lib/logger.js";
 import { verifyTransporter } from "./config/mail/config.js";
 import { initSocketServer, closeSocketServer } from "./lib/socket.js";
-import { socketConnectionHandlers } from "./socket-handlers.js";
+import { socketConnectionHandlers, collaborationSessions } from "./socket-handlers.js";
 import { startRetentionCleanupSchedule } from "./lib/retention-cleanup.js";
 
 const startServer = async () => {
@@ -71,6 +71,14 @@ const startServer = async () => {
       // Stop scheduling cleanup runs before the database connection is closed
       stopRetentionCleanup?.();
       stopRetentionCleanup = null;
+
+      // Save open collaborative documents while sockets and the database are still up
+      try {
+        await collaborationSessions.shutdown();
+        logger.info("Collaboration sessions saved.");
+      } catch (err) {
+        logger.error({ err }, "Error saving collaboration sessions during shutdown");
+      }
 
       try {
         await closeSocketServer();

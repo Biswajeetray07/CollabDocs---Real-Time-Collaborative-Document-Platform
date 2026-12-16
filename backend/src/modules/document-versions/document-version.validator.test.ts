@@ -2,7 +2,52 @@ import { describe, it, expect } from "vitest";
 import {
   listVersionsQuerySchema,
   DEFAULT_LIST_VERSIONS_LIMIT,
+  createVersionSchema,
+  restoreVersionSchema,
+  MAX_VERSION_NAME_LENGTH,
 } from "./document-version.validator.js";
+
+// Real-time collaboration: live documents change revision every few seconds, so the revision
+// is optional; a version may carry a name.
+describe("createVersionSchema", () => {
+  it("accepts an empty body, a revision, a name, or both", () => {
+    expect(createVersionSchema.parse({})).toEqual({});
+    expect(createVersionSchema.parse({ expectedRevision: 3 })).toEqual({ expectedRevision: 3 });
+    expect(createVersionSchema.parse({ name: "  Final draft  " })).toEqual({ name: "Final draft" });
+    expect(createVersionSchema.parse({ expectedRevision: 1, name: "v1" })).toEqual({
+      expectedRevision: 1,
+      name: "v1",
+    });
+  });
+
+  it("treats a blank name as no name", () => {
+    expect(createVersionSchema.parse({ name: "   " }).name).toBeUndefined();
+  });
+
+  it.each([
+    ["a name that is too long", { name: "x".repeat(MAX_VERSION_NAME_LENGTH + 1) }],
+    ["a non-string name", { name: 5 }],
+    ["a revision below 1", { expectedRevision: 0 }],
+    ["a non-integer revision", { expectedRevision: 1.5 }],
+    ["an unknown field", { content: {} }],
+  ])("rejects %s", (_label, body) => {
+    expect(createVersionSchema.safeParse(body).success).toBe(false);
+  });
+});
+
+describe("restoreVersionSchema", () => {
+  it("accepts an empty body or a revision", () => {
+    expect(restoreVersionSchema.parse({})).toEqual({});
+    expect(restoreVersionSchema.parse({ expectedRevision: 2 })).toEqual({ expectedRevision: 2 });
+  });
+
+  it.each([
+    ["a revision below 1", { expectedRevision: 0 }],
+    ["an unknown field", { name: "x" }],
+  ])("rejects %s", (_label, body) => {
+    expect(restoreVersionSchema.safeParse(body).success).toBe(false);
+  });
+});
 
 // API-03A: version listing is bounded by default. Query values arrive as strings.
 describe("listVersionsQuerySchema (API-03A)", () => {

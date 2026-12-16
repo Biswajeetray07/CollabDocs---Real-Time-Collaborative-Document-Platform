@@ -6,22 +6,39 @@ import { z } from "zod";
  */
 const MAX_SAFE_INTEGER = 2_147_483_647;
 
+/** Longest version name accepted. */
+export const MAX_VERSION_NAME_LENGTH = 100;
+
+/**
+ * Optional OCC boundary. Live (real-time) documents change revision every few seconds, so
+ * clients editing live omit it; a client that read the content over REST may still send it.
+ */
+const optionalExpectedRevision = z
+  .number({ message: "Expected revision must be a number" })
+  .int("Expected revision must be an integer")
+  .min(1, "Expected revision must be at least 1")
+  .max(MAX_SAFE_INTEGER, "Expected revision exceeds maximum integer limit")
+  .optional();
+
 /**
  * Validates request payload for creating an explicit version checkpoint.
  *
  * Invariants:
- * 1. Does NOT accept `content`. The server reads the authoritative current content from PostgreSQL `DocumentContent`.
- * 2. `expectedRevision` is strictly REQUIRED (positive integer >= 1) to establish an explicit OCC boundary
- *    and prevent checkpointing stale client state.
- * 3. `.strict()` rejects unexpected extra fields.
+ * 1. Does NOT accept `content`. The server saves the live session first, then reads the
+ *    authoritative current content from PostgreSQL `DocumentContent`.
+ * 2. `expectedRevision` is optional; when sent, a different current revision is a 409.
+ * 3. `name` is an optional label ("Final draft"); blank means none.
+ * 4. `.strict()` rejects unexpected extra fields.
  */
 export const createVersionSchema = z
   .object({
-    expectedRevision: z
-      .number({ message: "Expected revision is required for version concurrency control" })
-      .int("Expected revision must be an integer")
-      .min(1, "Expected revision must be at least 1")
-      .max(MAX_SAFE_INTEGER, "Expected revision exceeds maximum integer limit"),
+    expectedRevision: optionalExpectedRevision,
+    name: z
+      .string({ message: "Version name must be a string" })
+      .trim()
+      .max(MAX_VERSION_NAME_LENGTH, `Version name cannot exceed ${MAX_VERSION_NAME_LENGTH} characters`)
+      .transform((name) => (name.length > 0 ? name : undefined))
+      .optional(),
   })
   .strict();
 
@@ -32,16 +49,13 @@ export type CreateVersionInput = z.infer<typeof createVersionSchema>;
  *
  * Invariants:
  * 1. Does NOT accept content. The server retrieves content directly from the requested `DocumentVersion`.
- * 2. `expectedRevision` is strictly REQUIRED for OCC to prevent overwriting concurrent live document edits.
+ * 2. `expectedRevision` is optional; when sent, a different current revision is a 409. The
+ *    content being replaced is always kept as the automatic version, so nothing is lost.
  * 3. `.strict()` rejects unexpected extra fields.
  */
 export const restoreVersionSchema = z
   .object({
-    expectedRevision: z
-      .number({ message: "Expected revision is required for restore concurrency control" })
-      .int("Expected revision must be an integer")
-      .min(1, "Expected revision must be at least 1")
-      .max(MAX_SAFE_INTEGER, "Expected revision exceeds maximum integer limit"),
+    expectedRevision: optionalExpectedRevision,
   })
   .strict();
 

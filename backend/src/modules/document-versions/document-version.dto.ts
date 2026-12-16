@@ -9,6 +9,15 @@ export interface VersionCreatorDTO {
 }
 
 /**
+ * How a version came to exist:
+ * - MANUAL: a user saved it.
+ * - AUTO: kept automatically, the content before the last editing session (or before a
+ *   restore). At most one per document; each new one replaces it.
+ * - RESTORE: written by restoring an older version.
+ */
+export type DocumentVersionKindDTO = "MANUAL" | "AUTO" | "RESTORE";
+
+/**
  * Public DTO for listing version history items.
  *
  * Performance Invariant:
@@ -19,6 +28,8 @@ export interface DocumentVersionSummaryDTO {
   id: string;
   documentId: string;
   versionNumber: number;
+  kind: DocumentVersionKindDTO;
+  name: string | null;
   createdById: string | null;
   createdBy: VersionCreatorDTO | null;
   createdAt: Date;
@@ -32,6 +43,8 @@ export interface DocumentVersionDTO {
   id: string;
   documentId: string;
   versionNumber: number;
+  kind: DocumentVersionKindDTO;
+  name: string | null;
   content: unknown;
   createdById: string | null;
   createdBy: VersionCreatorDTO | null;
@@ -41,11 +54,14 @@ export interface DocumentVersionDTO {
 /**
  * Minimal database record contract for version summaries.
  * Keeps DTO layer independent from Prisma-generated types.
+ * `kind` and `name` are optional so records without them map to MANUAL / null.
  */
 export interface RawDocumentVersionSummaryRecord {
   id: string;
   documentId: string;
   versionNumber: number;
+  kind?: DocumentVersionKindDTO;
+  name?: string | null;
   createdById: string | null;
   createdBy?: {
     id: string;
@@ -86,6 +102,8 @@ export function toDocumentVersionSummaryDTO(
     id: record.id,
     documentId: record.documentId,
     versionNumber: record.versionNumber,
+    kind: record.kind ?? "MANUAL",
+    name: record.name ?? null,
     createdById: record.createdById,
     createdBy: toVersionCreatorDTO(record.createdBy),
     createdAt: record.createdAt,
@@ -111,6 +129,8 @@ export function toDocumentVersionDTO(
     id: record.id,
     documentId: record.documentId,
     versionNumber: record.versionNumber,
+    kind: record.kind ?? "MANUAL",
+    name: record.name ?? null,
     content: record.content,
     createdById: record.createdById,
     createdBy: toVersionCreatorDTO(record.createdBy),

@@ -19,7 +19,15 @@ import type {
   CreateVersionInput,
   RestoreVersionInput,
 } from "./document-version.validator.js";
-import type { ListVersionsOptions } from "./document-version.repository.js";
+import type {
+  ListVersionsOptions,
+  ReplaceAutoVersionResult,
+} from "./document-version.repository.js";
+import { collaborationHooks } from "../collaboration/collab.hooks.js";
+import { isJsonEqual } from "../../lib/json-equal.js";
+
+/** Name of the automatic version kept when editing resumes after a pause. */
+export const AUTO_VERSION_NAME = "Before last editing session";
 
 /**
  * Result contract returned by createVersion in the service layer.
@@ -38,58 +46,6 @@ export interface CreateVersionResultDTO {
 export interface RestoreVersionResultDTO {
   version: DocumentVersionDTO;
   content: DocumentContentDTO;
-}
-
-/**
- * Structurally compares two JSON-compatible values for deep equality.
- *
- * Invariants:
- * 1. Independent of object key insertion order ({ a: 1, b: 2 } === { b: 2, a: 1 }).
- * 2. Strict on array ordering ([1, 2] !== [2, 1]), preserving document block sequences.
- * 3. Does not rely on fragile JSON.stringify() byte comparisons.
- */
-function isJsonEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-
-  if (
-    typeof a !== "object" ||
-    a === null ||
-    typeof b !== "object" ||
-    b === null
-  ) {
-    return false;
-  }
-
-  if (Array.isArray(a) !== Array.isArray(b)) {
-    return false;
-  }
-
-  if (Array.isArray(a) && Array.isArray(b)) {
-    if (a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) {
-      if (!isJsonEqual(a[i], b[i])) return false;
-    }
-    return true;
-  }
-
-  const objA = a as Record<string, unknown>;
-  const objB = b as Record<string, unknown>;
-
-  const keysA = Object.keys(objA);
-  const keysB = Object.keys(objB);
-
-  if (keysA.length !== keysB.length) return false;
-
-  for (const key of keysA) {
-    if (!Object.prototype.hasOwnProperty.call(objB, key)) {
-      return false;
-    }
-    if (!isJsonEqual(objA[key], objB[key])) {
-      return false;
-    }
-  }
-
-  return true;
 }
 
 export class DocumentVersionService {
@@ -120,14 +76,18 @@ export class DocumentVersionService {
    * 2. Permission check: Asserts that the actor has edit permission (`canEdit`).
    *    - Rejects VIEWER and COMMENTER roles with HTTP 403 ForbiddenError.
    * 3. Authoritative State & Concurrency Check (OCC):
+   *    - Saves the live editing session first (if one is open), so the version includes the
+   *      last few seconds of real-time edits.
    *    - Reads the current server state from `DocumentContent`.
-   *    - Compares current revision with client's `expectedRevision`.
-   *    - Rejects stale client requests with HTTP 409 ConflictError.
+   *    - If the client sent `expectedRevision`, a different current revision is a 409.
    * 4. Duplicate Snapshot Policy:
-   *    - Compares current content structurally with the latest historical version.
+   *    - Compares current content structurally with the latest MANUAL/RESTORE version (the
+   *      automatic version is ignored: it is replaced on the next pause, so it does not count
+   *      as saved).
    *    - If identical, skips snapshot creation and returns existing version (isDuplicate: true).
    * 5. Persistence:
-   *    - Delegates persistence and sequential versionNumber allocation to the repository.
+   *    - Delegates persistence and sequential versionNumber allocation to the repository,
+   *      with kind MANUAL and the optional `name`.
    *    - Translates VERSION_NUMBER_CONFLICT into HTTP 409 ConflictError.
    */
   async createVersion(
@@ -151,7 +111,10 @@ export class DocumentVersionService {
       );
     }
 
-    // 3. Read current authoritative content from PostgreSQL (pure read, no side-effect mutations)
+    // 3. Save unsaved real-time edits first (no-op without a live session; never throws)
+    await collaborationHooks.flushDocument(documentId);
+
+    // 3b. Read current authoritative content from PostgreSQL (pure read, no side-effect mutations)
     const currentContent =
       await documentContentRepository.findByDocumentId(documentId);
 
@@ -159,8 +122,11 @@ export class DocumentVersionService {
       throw new NotFoundError("Document content not found");
     }
 
-    // 4. Strict OCC validation: verify expectedRevision matches server state
-    if (currentContent.revision !== input.expectedRevision) {
+    // 4. Optional OCC validation: verify expectedRevision matches server state
+    if (
+      input.expectedRevision !== undefined &&
+      currentContent.revision !== input.expectedRevision
+    ) {
       throw new ConflictError(
         `Conflict: document content has been modified. Expected revision ${input.expectedRevision}, but current revision is ${currentContent.revision}. Please refresh and reapply.`,
       );
@@ -168,8 +134,10 @@ export class DocumentVersionService {
 
     // 5. Best-effort duplicate snapshot optimization:
     // Suppresses sequential redundant snapshots without requiring expensive distributed locks.
-    const latestVersion =
-      await documentVersionRepository.findLatestByDocumentId(documentId);
+    const latestVersion = await documentVersionRepository.findLatestByDocumentId(
+      documentId,
+      { excludeAuto: true },
+    );
 
     if (
       latestVersion &&
@@ -186,6 +154,7 @@ export class DocumentVersionService {
       documentId,
       currentContent.content,
       actorUserId,
+      { kind: "MANUAL", name: input.name ?? null },
     );
 
     if (result.status === "VERSION_NUMBER_CONFLICT") {
@@ -278,7 +247,9 @@ export class DocumentVersionService {
   }
 
   /**
-   * Restores a document to a historical version snapshot with strict OCC.
+   * Restores a document to a historical version snapshot (OCC when `expectedRevision` is sent).
+   * The live session is saved first; the content it replaces is kept as the automatic version
+   * and the restore snapshot is named "Restored from version N" (see the repository).
    *
    * Business & Security Rules:
    * 1. Resolves containing workspace and calls `documentAccessService.resolveDocumentAccess`:
@@ -316,7 +287,11 @@ export class DocumentVersionService {
       );
     }
 
-    // 3. Delegate atomic restore transaction to repository
+    // 3. Save unsaved real-time edits first, so the content being replaced (kept as the
+    //    automatic version by the repository) includes them
+    await collaborationHooks.flushDocument(documentId);
+
+    // 3b. Delegate atomic restore transaction to repository
     const result = await documentVersionRepository.restoreVersion(
       documentId,
       versionNumber,
@@ -345,11 +320,34 @@ export class DocumentVersionService {
       );
     }
 
-    // 5. Transform database records into safe public DTOs
+    // 5. Post-commit: editors in the live session discard their state and rejoin, so the
+    //    restored content is what everyone edits next (unsaved live edits are discarded)
+    collaborationHooks.documentContentReset(documentId);
+
+    // 6. Transform database records into safe public DTOs
     return {
       version: toDocumentVersionDTO(result.data.version),
       content: toDocumentContentDTO(result.data.content),
     };
+  }
+
+  /**
+   * Keeps `content` as the document's automatic version ("Before last editing session"),
+   * replacing the previous one. Called by the collaboration session when someone edits after a
+   * long pause, with the content as it was before that edit. Internal: no actor, no access
+   * check (the caller is the server). Empty content, or content equal to the latest version,
+   * writes nothing.
+   */
+  async createAutoVersion(
+    documentId: string,
+    content: unknown,
+  ): Promise<ReplaceAutoVersionResult["status"]> {
+    const result = await documentVersionRepository.replaceAutoVersion(
+      documentId,
+      content,
+      AUTO_VERSION_NAME,
+    );
+    return result.status;
   }
 }
 

@@ -11,6 +11,7 @@ import { workspaceRepository, WorkspaceRepository } from "../workspace/workspace
 import { toDocumentAccessDTO,type DocumentMemberAccessDTO,type DocumentAccessDTO,type WorkspaceRole,type DocumentRole,type EffectiveAccess,type AccessSource,} from "./document-access.dto.js";
 import type { SetDocumentAccessInput } from "./document-access.validator.js";
 import { NotFoundError, ForbiddenError, BadRequestError, ConflictError } from "../../errors/app.error.js";
+import { collaborationHooks } from "../collaboration/collab.hooks.js";
 
 /**
  * Result contract of the central document access resolver.
@@ -598,9 +599,12 @@ export class DocumentAccessService {
       timeout: 10000,
     });
 
-    // Post-commit: push the persisted notification to the target's personal room (RT-02)
+    // Post-commit: push the persisted notification to the target's personal room (RT-02), and
+    // re-evaluate the target's edit permission in open documents (a notification means the
+    // override was created or changed; a no-op writes and notifies nothing)
     if (notification) {
       this.notificationEmitter.emitNotificationsCreated([notification]);
+      collaborationHooks.memberAccessChanged(workspaceId, targetUserId);
     }
 
     return outcome;
@@ -700,6 +704,8 @@ export class DocumentAccessService {
     if (notification) {
       this.notificationEmitter.emitNotificationsCreated([notification]);
     }
+    // The override is gone: the target falls back to their workspace role in open documents
+    collaborationHooks.memberAccessChanged(workspaceId, targetUserId);
 
     return result;
   }

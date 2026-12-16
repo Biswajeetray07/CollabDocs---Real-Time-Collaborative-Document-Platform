@@ -222,6 +222,11 @@ model DocumentContent {
   documentId String   @unique
   content    Json
   revision   Int      @default(1)
+  /// Real-time collaboration: the encoded Yjs document (Y.encodeStateAsUpdate), written by
+  /// the collaboration session together with `content` (its ProseMirror JSON snapshot).
+  /// NULL until the document is first edited live, and again after a version restore. While
+  /// it is set, the live session is the source of truth and REST content writes are refused.
+  yjsState   Bytes?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
@@ -260,13 +265,24 @@ model DocumentAccess {
   @@map("document_access")
 }
 
+/// MANUAL: saved by a user. AUTO: the server's single "before" snapshot per document
+/// (replaced each time). RESTORE: the content a restore put back.
+enum DocumentVersionKind {
+  MANUAL
+  AUTO
+  RESTORE
+}
+
 model DocumentVersion {
-  id            String   @id @default(uuid())
+  id            String              @id @default(uuid())
   documentId    String
   versionNumber Int
   content       Json
+  kind          DocumentVersionKind @default(MANUAL)
+  /// Optional label ("Final draft"; set by the server for AUTO and RESTORE versions)
+  name          String?
   createdById   String?
-  createdAt     DateTime @default(now())
+  createdAt     DateTime            @default(now())
 
   document  Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
   createdBy User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)

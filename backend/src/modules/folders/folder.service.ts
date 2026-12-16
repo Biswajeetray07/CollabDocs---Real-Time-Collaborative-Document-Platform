@@ -21,6 +21,7 @@ import {
   BadRequestError,
   ConflictError,
 } from "../../errors/app.error.js";
+import { collaborationHooks } from "../collaboration/collab.hooks.js";
 
 /** True when both ID lists contain exactly the same IDs (order-insensitive). */
 function sameIdSet(a: string[], b: string[]): boolean {
@@ -286,7 +287,7 @@ export class FolderService {
     const membership = await getMembershipOrThrow(membershipRepository, workspaceId, actorUserId);
     this.assertCanModifyFolders(membership.role);
 
-    await prisma.$transaction(
+    const deletedDocumentIds = await prisma.$transaction(
       async (tx) => {
         // 1. Lock the actor's membership row, then re-read the role under the lock.
         //    Serializes with removeMember / leaveWorkspace / changeMemberRole and with
@@ -367,12 +368,19 @@ export class FolderService {
         if (!deleted) {
           throw new NotFoundError("Folder not found");
         }
+
+        return documentIds;
       },
       {
         maxWait: 10000,
         timeout: 10000,
       },
     );
+
+    // Post-commit: close the live editing sessions of the deleted documents, if any
+    if (Array.isArray(deletedDocumentIds) && deletedDocumentIds.length > 0) {
+      collaborationHooks.documentsDeleted(deletedDocumentIds);
+    }
 
     return { message: "Folder deleted successfully" };
   }

@@ -12,6 +12,7 @@ import {
 } from "./comment.dto.js";
 import type { CreateCommentInput, GetCommentsQuery, UpdateCommentInput } from "./comment.validator.js";
 import { decodeCommentCursor, encodeCommentCursor } from "./comment.pagination.js";
+import { collaborationHooks } from "../collaboration/collab.hooks.js";
 
 /**
  * Comment listing input. The validated HTTP query (GetCommentsQuery) satisfies it; `limit` and
@@ -93,7 +94,10 @@ export class CommentService {
       },
     );
 
-    return toCommentDTO(comment);
+    const dto = toCommentDTO(comment);
+    // Post-commit: everyone with the document open sees the comment at once
+    collaborationHooks.commentChanged(input.targetId, { type: "created", comment: dto });
+    return dto;
   }
 
   /**
@@ -171,12 +175,15 @@ export class CommentService {
       );
     }
 
+    let dto: CommentDTO;
     try {
       const updated = await this.commentRepo.update(commentId, input.content);
-      return toCommentDTO(updated);
+      dto = toCommentDTO(updated);
     } catch (error) {
       throw this.missingCommentAsNotFound(error);
     }
+    collaborationHooks.commentChanged(comment.targetId, { type: "updated", comment: dto });
+    return dto;
   }
 
   async deleteComment(
@@ -211,6 +218,7 @@ export class CommentService {
     } catch (error) {
       throw this.missingCommentAsNotFound(error);
     }
+    collaborationHooks.commentChanged(comment.targetId, { type: "deleted", commentId });
     return { message: "Comment deleted successfully" };
   }
 
