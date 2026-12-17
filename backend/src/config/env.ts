@@ -126,6 +126,16 @@ export const envSchema = z.object({
       return [...new Set(origins)];
     }),
 
+  // Frontend origin used for links in emails (e.g. invitation emails). Optional: when unset,
+  // see config/app-url.ts (development: the local Vite dev server; production: no link).
+  APP_URL: z
+    .string()
+    .optional()
+    .refine((value) => value === undefined || isExactOrigin(value), {
+      message:
+        'APP_URL must be an exact origin such as "https://app.example.com" (scheme, host and optional port; no wildcard, path or trailing slash). Remove the variable to use the default.',
+    }),
+
   // SEC-01: auth route rate limiting. On unless explicitly "false" (the test setup turns it
   // off so suites that call the auth routes repeatedly are not throttled). Anything other
   // than "true"/"false" fails validation, so a typo cannot silently disable it.

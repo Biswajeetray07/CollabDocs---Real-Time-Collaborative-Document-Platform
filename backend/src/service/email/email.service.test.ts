@@ -54,4 +54,41 @@ describe("EmailService (REL-01)", () => {
       expect(infoLog).not.toHaveBeenCalled();
     },
   );
+
+  describe("sendWorkspaceInvitation", () => {
+    const DETAILS = {
+      inviterName: "Alice Owner",
+      workspaceName: "Secret Project",
+      role: "EDITOR" as const,
+      expiresAt: new Date("2026-12-24T10:00:00.000Z"),
+      invitationUrl: "https://app.example.com/invitations/inv-1",
+    };
+
+    it("sends the invitation with a fixed subject and logs success without the address or names", async () => {
+      sendMail.mockResolvedValue({ messageId: "id" });
+
+      await service.sendWorkspaceInvitation(RECIPIENT, DETAILS);
+
+      expect(sendMail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: RECIPIENT,
+          subject: "You've been invited to a workspace on CollabDocs",
+          html: expect.stringContaining("Secret Project"),
+        }),
+      );
+      expect(infoLog).toHaveBeenCalledWith({ operation: "WORKSPACE_INVITATION" }, expect.any(String));
+      const logged = JSON.stringify(infoLog.mock.calls);
+      expect(logged).not.toContain(RECIPIENT);
+      expect(logged).not.toContain("Secret Project");
+    });
+
+    it("propagates the original delivery error and logs nothing itself", async () => {
+      const smtpError = Object.assign(new Error("Mailbox unavailable"), { code: "EENVELOPE", responseCode: 550 });
+      sendMail.mockRejectedValue(smtpError);
+
+      await expect(service.sendWorkspaceInvitation(RECIPIENT, DETAILS)).rejects.toBe(smtpError);
+      expect(errorLog).not.toHaveBeenCalled();
+      expect(infoLog).not.toHaveBeenCalled();
+    });
+  });
 });

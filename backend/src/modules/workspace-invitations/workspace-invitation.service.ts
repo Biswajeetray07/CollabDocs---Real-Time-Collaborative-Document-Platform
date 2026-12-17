@@ -1,5 +1,7 @@
 import { prisma } from "../../lib/prisma.js";
-import { Prisma, WorkspaceRole, WorkspaceInvitationStatus, NotificationEventType,} from "../../generated/prisma/client.js";
+import { Prisma, WorkspaceRole, WorkspaceInvitationStatus, NotificationEventType, ActivityEventType,} from "../../generated/prisma/client.js";
+import { activityRecorder } from "../activity/activity.recorder.js";
+import { invitationMailer } from "./invitation-mailer.js";
 import {WorkspaceInvitationRepository,workspaceInvitationRepository,} from "./workspace-invitation.repository.js";
 import {NotificationService,notificationService,} from "../notifications/notification.service.js";
 import { notificationSocketEmitter, type NotificationSocketEmitterInterface } from "../notifications/notification.socket-emitter.js";
@@ -188,6 +190,20 @@ export class WorkspaceInvitationService {
     if (created.notification) {
       this.notificationEmitter.emitNotificationsCreated([created.notification]);
     }
+
+    // 8. Post-commit email to the invited address, registered or not, so the outcome stays the
+    //    same for both (anti-enumeration). Not awaited: the response never waits for SMTP, and
+    //    a failed delivery is only logged (the invitation is already saved and listed in-app).
+    void invitationMailer.invitationCreated({
+      invitationId: created.invitation.id,
+      workspaceId: created.invitation.workspaceId,
+      inviteeEmail: validated.email,
+      inviterName: created.invitation.inviter.name,
+      inviterEmail: created.invitation.inviter.email,
+      workspaceName: created.invitation.workspaceName,
+      role: created.invitation.role,
+      expiresAt: created.invitation.expiresAt,
+    });
 
     return created.invitation;
   }
@@ -415,6 +431,14 @@ export class WorkspaceInvitationService {
       if (outcome === INVITATION_EXPIRED) {
         throw new BadRequestError("Invitation has expired");
       }
+
+      await activityRecorder.record({
+        workspaceId: invitation.workspaceId,
+        actorId: actorUserId,
+        type: ActivityEventType.MEMBER_JOINED,
+        subjectUserId: actorUserId,
+        data: { role: invitation.role, invitedById: invitation.inviterId ?? null },
+      });
 
       return outcome;
     }

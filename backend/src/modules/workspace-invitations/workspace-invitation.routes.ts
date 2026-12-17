@@ -6,6 +6,7 @@ import {
   validateQuery,
 } from "../../middleware/validate.middleware.js";
 import { workspaceInvitationController } from "./workspace-invitation.controller.js";
+import { createInvitationUserLimit } from "./workspace-invitation.rate-limits.js";
 import {
   workspaceIdParamSchema,
   createWorkspaceInvitationBodySchema,
@@ -49,10 +50,12 @@ router.patch(
   workspaceInvitationController.cancelInvitation,
 );
 
-// 4. POST /workspaces/:workspaceId/invitations — Create a new invitation (OWNER/ADMIN)
+// 4. POST /workspaces/:workspaceId/invitations — Create a new invitation (OWNER/ADMIN).
+//    Sends an email, so it is rate limited per user (see workspace-invitation.rate-limits.ts).
 router.post(
   "/workspaces/:workspaceId/invitations",
   authenticate,
+  createInvitationUserLimit,
   validateParams(workspaceIdParamSchema),
   validate(createWorkspaceInvitationBodySchema),
   workspaceInvitationController.createInvitation,

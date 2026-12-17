@@ -1,3 +1,5 @@
+import { escapeHtml } from "../../lib/html.js";
+
 export const passwordResetEmailTemplate = (name: string, otp: string) => `
 <!DOCTYPE html>
 <html>
@@ -24,7 +26,7 @@ export const passwordResetEmailTemplate = (name: string, otp: string) => `
       <h1>Password Reset Request</h1>
     </div>
     <div class="content">
-      <h2>Hello, ${name}!</h2>
+      <h2>Hello, ${escapeHtml(name)}!</h2>
       <p>We received a request to reset the password for your CollabDocs account. Please use the verification code below to authorize this change.</p>
       
       <div class="otp-box">

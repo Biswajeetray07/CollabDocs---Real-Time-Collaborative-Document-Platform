@@ -25,6 +25,8 @@ import type {
 } from "./document-version.repository.js";
 import { collaborationHooks } from "../collaboration/collab.hooks.js";
 import { isJsonEqual } from "../../lib/json-equal.js";
+import { activityRecorder } from "../activity/activity.recorder.js";
+import { ActivityEventType } from "../../generated/prisma/client.js";
 
 /** Name of the automatic version kept when editing resumes after a pause. */
 export const AUTO_VERSION_NAME = "Before last editing session";
@@ -163,8 +165,18 @@ export class DocumentVersionService {
       );
     }
 
+    const version = toDocumentVersionDTO(result.data);
+
+    await activityRecorder.record({
+      workspaceId,
+      actorId: actorUserId,
+      type: ActivityEventType.VERSION_SAVED,
+      documentId,
+      data: { versionNumber: version.versionNumber, versionName: version.name ?? null },
+    });
+
     return {
-      version: toDocumentVersionDTO(result.data),
+      version,
       isDuplicate: false,
     };
   }
@@ -325,10 +337,20 @@ export class DocumentVersionService {
     collaborationHooks.documentContentReset(documentId);
 
     // 6. Transform database records into safe public DTOs
-    return {
+    const restored = {
       version: toDocumentVersionDTO(result.data.version),
       content: toDocumentContentDTO(result.data.content),
     };
+
+    await activityRecorder.record({
+      workspaceId,
+      actorId: actorUserId,
+      type: ActivityEventType.VERSION_RESTORED,
+      documentId,
+      data: { restoredFromVersion: versionNumber, versionNumber: restored.version.versionNumber },
+    });
+
+    return restored;
   }
 
   /**

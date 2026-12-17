@@ -40,6 +40,8 @@ model User {
   chatMessagesSent        WorkspaceChatMessage[]   @relation("ChatMessageSender")
   workspaceChatReadStates WorkspaceChatReadState[]
   documentVisits          DocumentVisit[]
+  activityEventsActed     ActivityEvent[]          @relation("ActivityActor")
+  activityEventsAbout     ActivityEvent[]          @relation("ActivitySubject")
 
   @@map("users")
 }
@@ -121,6 +123,7 @@ model Workspace {
   notifications Notification[]
   invitations   WorkspaceInvitation[]
   chat          WorkspaceChat?
+  activityEvents ActivityEvent[]
 
   @@map("workspaces")
 }
@@ -187,6 +190,7 @@ model Folder {
   subfolders   Folder[]   @relation("FolderHierarchy")
   createdBy    User       @relation(fields: [createdById], references: [id], onDelete: Cascade)
   documents    Document[]
+  activityEvents ActivityEvent[]
 
   @@index([workspaceId])
   @@index([parentFolderId])
@@ -212,6 +216,7 @@ model Document {
   notifications            Notification[]
   referencedInChatMessages WorkspaceChatMessage[]
   visits                   DocumentVisit[]
+  activityEvents           ActivityEvent[]
 
   @@index([workspaceId])
   @@index([folderId])
@@ -233,6 +238,55 @@ model DocumentVisit {
   @@index([userId, lastOpenedAt(sort: Desc)])
   @@index([documentId])
   @@map("document_visits")
+}
+
+enum ActivityEventType {
+  DOCUMENT_CREATED
+  DOCUMENT_RENAMED
+  DOCUMENT_MOVED
+  DOCUMENT_DELETED
+  VERSION_SAVED
+  VERSION_RESTORED
+  FOLDER_CREATED
+  FOLDER_RENAMED
+  FOLDER_MOVED
+  FOLDER_DELETED
+  MEMBER_JOINED
+  MEMBER_REMOVED
+  MEMBER_LEFT
+  MEMBER_ROLE_CHANGED
+  OWNERSHIP_TRANSFERRED
+  COMMENT_ADDED
+}
+
+/// Workspace activity feed. Recorded after each action commits (best-effort, see
+/// modules/activity/activity.recorder.ts) and kept 60 days (activity.retention.ts).
+/// `data` holds name snapshots, so events still read correctly after the item is deleted;
+/// events about deleted documents/folders carry their ids in `data`, not in the FK columns.
+model ActivityEvent {
+  id            String            @id @default(uuid())
+  workspaceId   String
+  actorId       String?
+  type          ActivityEventType
+  documentId    String?
+  folderId      String?
+  subjectUserId String?
+  data          Json
+  createdAt     DateTime          @default(now())
+
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor       User?     @relation("ActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+  subjectUser User?     @relation("ActivitySubject", fields: [subjectUserId], references: [id], onDelete: SetNull)
+  document    Document? @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  folder      Folder?   @relation(fields: [folderId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([createdAt])
+  @@index([actorId])
+  @@index([subjectUserId])
+  @@index([documentId])
+  @@index([folderId])
+  @@map("activity_events")
 }
 
 model DocumentContent {

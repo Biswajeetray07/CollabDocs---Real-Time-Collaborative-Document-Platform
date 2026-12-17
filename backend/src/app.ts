@@ -20,6 +20,8 @@ import { notificationRouter } from "./modules/notifications/notification.routes.
 import { workspaceInvitationRouter } from "./modules/workspace-invitations/workspace-invitation.routes.js";
 import { workspaceChatRouter } from "./modules/workspace-chat/workspace-chat.routes.js";
 import { recentDocumentRouter } from "./modules/recent-documents/recent-document.routes.js";
+import { searchRouter, workspaceSearchRouter } from "./modules/search/search.routes.js";
+import { activityRouter } from "./modules/activity/activity.routes.js";
 const app = express();
 
 // SEC-07: do not advertise the framework (Express sends "X-Powered-By: Express" by default)
@@ -59,6 +61,9 @@ app.use("/api/workspaces", folderRouter);
 app.use("/api/workspaces", documentRouter);
 app.use("/api/workspaces", documentAccessRouter);
 app.use("/api/workspaces", workspaceChatRouter);
+app.use("/api/workspaces", workspaceSearchRouter);
+app.use("/api/workspaces", activityRouter);
+app.use("/api/search", searchRouter);
 app.use("/api/documents", sharedWithMeRouter);
 app.use("/api/documents", recentDocumentRouter);
 app.use("/api/documents", documentContentRouter);

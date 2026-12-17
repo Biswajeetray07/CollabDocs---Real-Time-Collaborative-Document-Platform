@@ -6,7 +6,11 @@ import { workspaceRepository,WorkspaceRepository,} from "../workspace/workspace.
 import { documentAccessRepository, DocumentAccessRepository,} from "../document-access/document-access.repository.js";
 import { toWorkspaceMemberDTO, toWorkspaceMemberListDTO, type WorkspaceMemberDTO,} from "./membership.dto.js";
 import type {ChangeRoleInput,TransferOwnershipInput,} from "./membership.validator.js";
-import { WorkspaceRole, NotificationEventType,} from "../../generated/prisma/client.js";
+import {
+  WorkspaceRole,
+  NotificationEventType,
+  ActivityEventType,
+} from "../../generated/prisma/client.js";
 import { NotFoundError, ForbiddenError,BadRequestError} from "../../errors/app.error.js";
 import { logger } from "../../lib/logger.js";
 import {
@@ -18,6 +22,7 @@ import {
   type NotificationSocketEmitterInterface,
 } from "../notifications/notification.socket-emitter.js";
 import { collaborationHooks } from "../collaboration/collab.hooks.js";
+import { activityRecorder } from "../activity/activity.recorder.js";
 
 export class MembershipService {
   constructor(
@@ -83,6 +88,10 @@ export class MembershipService {
         "Cannot assign OWNER role through this endpoint. Use transfer ownership.",
       );
     }
+
+    // Set only when the role actually changed (for the activity feed, after the commit)
+    // (`as` keeps TypeScript from narrowing it to null: it is assigned inside the callback)
+    let changedFromRole = null as WorkspaceRole | null;
 
     const { member, notification } = await this.db.$transaction(async (tx) => {
       // 3. Load actor membership
@@ -164,6 +173,7 @@ export class MembershipService {
         },
       });
 
+      changedFromRole = previousRole;
       return { member: toWorkspaceMemberDTO(updated), notification };
     });
 
@@ -172,6 +182,16 @@ export class MembershipService {
     if (notification) {
       this.notificationEmitter.emitNotificationsCreated([notification]);
       collaborationHooks.memberAccessChanged(workspaceId, targetUserId);
+    }
+
+    if (changedFromRole) {
+      await activityRecorder.record({
+        workspaceId,
+        actorId: actorUserId,
+        type: ActivityEventType.MEMBER_ROLE_CHANGED,
+        subjectUserId: targetUserId,
+        data: { role: input.role, previousRole: changedFromRole },
+      });
     }
 
     return member;
@@ -198,6 +218,9 @@ export class MembershipService {
         "Use the leave workspace endpoint to remove yourself",
       );
     }
+
+    // The removed member's role, for the activity feed after the commit
+    let removedRole = null as WorkspaceRole | null;
 
     const result = await this.db.$transaction(
       async (tx) => {
@@ -256,6 +279,7 @@ export class MembershipService {
         tx,
       );
 
+      removedRole = targetMembership.role;
       return { message: "Member removed successfully" };
     },
     // Transaction reliability (DATA-05 follow-up): this transaction may legitimately wait on the
@@ -279,6 +303,14 @@ export class MembershipService {
         "Failed to emit workspace membership revoked event after member removal",
       );
     }
+
+    await activityRecorder.record({
+      workspaceId,
+      actorId: actorUserId,
+      type: ActivityEventType.MEMBER_REMOVED,
+      subjectUserId: targetUserId,
+      data: { role: removedRole },
+    });
 
     return result;
   }
@@ -304,6 +336,9 @@ export class MembershipService {
     if (actorUserId === input.userId) {
       throw new BadRequestError("You are already the owner of this workspace");
     }
+
+    // The new owner's role before the transfer, for the activity feed after the commit
+    let newOwnerPreviousRole = null as WorkspaceRole | null;
 
     const { member, notification } = await this.db.$transaction(async (tx) => {
       // 2. Load actor membership & verify OWNER role
@@ -365,6 +400,7 @@ export class MembershipService {
         },
       });
 
+      newOwnerPreviousRole = previousTargetRole;
       return { member: toWorkspaceMemberDTO(updatedNewOwner), notification };
     });
 
@@ -375,6 +411,14 @@ export class MembershipService {
     // Both roles changed (OWNER → ADMIN, member → OWNER): re-evaluate them in open documents
     collaborationHooks.memberAccessChanged(workspaceId, input.userId);
     collaborationHooks.memberAccessChanged(workspaceId, actorUserId);
+
+    await activityRecorder.record({
+      workspaceId,
+      actorId: actorUserId,
+      type: ActivityEventType.OWNERSHIP_TRANSFERRED,
+      subjectUserId: input.userId,
+      data: { previousRole: newOwnerPreviousRole },
+    });
 
     return member;
   }
@@ -390,6 +434,9 @@ export class MembershipService {
     actorUserId: string,
     workspaceId: string,
   ): Promise<{ message: string }> {
+    // The departing member's role, for the activity feed after the commit
+    let leftRole = null as WorkspaceRole | null;
+
     const result = await this.db.$transaction(async (tx) => {
       // 1. Lock, then load, the actor's own membership inside tx (same lock order as
       //    setDocumentAccess: membership row before document_access rows)
@@ -422,6 +469,7 @@ export class MembershipService {
         tx,
       );
 
+      leftRole = actorMembership.role;
       return { message: "Successfully left the workspace" };
     });
 
@@ -438,6 +486,14 @@ export class MembershipService {
         "Failed to emit workspace membership revoked event after member left",
       );
     }
+
+    await activityRecorder.record({
+      workspaceId,
+      actorId: actorUserId,
+      type: ActivityEventType.MEMBER_LEFT,
+      subjectUserId: actorUserId,
+      data: { role: leftRole },
+    });
 
     return result;
   }

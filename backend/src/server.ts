@@ -7,9 +7,28 @@ import { verifyTransporter } from "./config/mail/config.js";
 import { initSocketServer, closeSocketServer } from "./lib/socket.js";
 import { socketConnectionHandlers, collaborationSessions } from "./socket-handlers.js";
 import { startRetentionCleanupSchedule } from "./lib/retention-cleanup.js";
+import { registerActivitySink } from "./modules/activity/activity.recorder.js";
+import { activityService } from "./modules/activity/activity.service.js";
+import { startActivityRetentionSchedule } from "./modules/activity/activity.retention.js";
+import { resolveAppUrl } from "./config/app-url.js";
+import { registerInvitationMailer } from "./modules/workspace-invitations/invitation-mailer.js";
+import { emailService } from "./service/email/email.service.js";
+
+// Workspace activity feed: services record through activityRecorder, stored by activityService
+registerActivitySink(activityService);
+
+// Invitation emails: sent through the SMTP transporter, with links to the frontend (APP_URL)
+const appUrl = resolveAppUrl(env);
+registerInvitationMailer(emailService, appUrl);
+if (appUrl === null) {
+  logger.warn(
+    "APP_URL is not set: invitation emails will be sent without a link to the app. Set APP_URL to the frontend origin.",
+  );
+}
 
 const startServer = async () => {
   let stopRetentionCleanup: (() => void) | null = null;
+  let stopActivityRetention: (() => void) | null = null;
 
   try {
     // 1. Verify database connection with an actual query (Fail-Fast)
@@ -26,6 +45,8 @@ const startServer = async () => {
 
     // DATA-07: expired session/OTP retention cleanup — first run now (not awaited), then every 24h
     stopRetentionCleanup = startRetentionCleanupSchedule();
+    // Workspace activity older than 60 days — first run now (not awaited), then every 24h
+    stopActivityRetention = startActivityRetentionSchedule();
 
     httpServer.listen(env.PORT, () => {
       logger.info(
@@ -71,6 +92,8 @@ const startServer = async () => {
       // Stop scheduling cleanup runs before the database connection is closed
       stopRetentionCleanup?.();
       stopRetentionCleanup = null;
+      stopActivityRetention?.();
+      stopActivityRetention = null;
 
       // Save open collaborative documents while sockets and the database are still up
       try {
@@ -103,6 +126,7 @@ const startServer = async () => {
   } catch (error) {
     logger.error({ err: error }, "Failed to start server");
     stopRetentionCleanup?.();
+    stopActivityRetention?.();
     try {
       await closeSocketServer();
     } catch {
