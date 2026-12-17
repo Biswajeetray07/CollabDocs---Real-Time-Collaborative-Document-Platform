@@ -3,7 +3,11 @@ import { commentRepository, CommentRepository } from "./comment.repository.js";
 import { documentRepository, DocumentRepository } from "../documents/document.repository.js";
 import { documentAccessService, DocumentAccessService } from "../document-access/document-access.service.js";
 import { NotFoundError, ForbiddenError, BadRequestError } from "../../errors/app.error.js";
-import { Prisma } from "../../generated/prisma/client.js";
+import { Prisma, ActivityEventType } from "../../generated/prisma/client.js";
+import { activityRecorder } from "../activity/activity.recorder.js";
+
+/** Comment text kept in the activity feed: enough to recognise it, not the whole thing. */
+const ACTIVITY_EXCERPT_LENGTH = 140;
 import {
   toCommentDTO,
   toPaginatedCommentsDTO,
@@ -49,6 +53,9 @@ export class CommentService {
       throw new BadRequestError(`Unsupported target type: ${input.targetType}`);
     }
 
+    // The document's workspace, for the activity feed after the commit
+    let workspaceId = null as string | null;
+
     const comment = await prisma.$transaction(
       async (tx) => {
         // 1. Membership-scoped lookup and lock in one statement. SEC-08: a missing document and
@@ -62,6 +69,7 @@ export class CommentService {
         if (!document) {
           throw new NotFoundError("Document not found");
         }
+        workspaceId = document.workspaceId;
 
         // 2. Effective access, read inside the transaction while the document is pinned
         const access = await this.docAccessService.resolveDocumentAccess(
@@ -97,6 +105,23 @@ export class CommentService {
     const dto = toCommentDTO(comment);
     // Post-commit: everyone with the document open sees the comment at once
     collaborationHooks.commentChanged(input.targetId, { type: "created", comment: dto });
+
+    if (workspaceId) {
+      const text = input.content.trim();
+      await activityRecorder.record({
+        workspaceId,
+        actorId: authorId,
+        type: ActivityEventType.COMMENT_ADDED,
+        documentId: input.targetId,
+        data: {
+          commentId: dto.id,
+          excerpt:
+            text.length > ACTIVITY_EXCERPT_LENGTH
+              ? `${text.slice(0, ACTIVITY_EXCERPT_LENGTH)}…`
+              : text,
+        },
+      });
+    }
     return dto;
   }
 

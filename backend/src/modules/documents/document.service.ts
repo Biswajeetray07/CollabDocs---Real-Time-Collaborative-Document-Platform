@@ -17,11 +17,17 @@ import type {
   MoveDocumentInput,
   ListSharedWithMeQueryInput,
 } from "./document.validator.js";
-import { WorkspaceRole, CommentTargetType, Prisma } from "../../generated/prisma/client.js";
+import {
+  WorkspaceRole,
+  CommentTargetType,
+  Prisma,
+  ActivityEventType,
+} from "../../generated/prisma/client.js";
 import { NotFoundError, ForbiddenError } from "../../errors/app.error.js";
 import { prisma } from "../../lib/prisma.js";
 import { documentAccessService } from "../document-access/document-access.service.js";
 import { collaborationHooks } from "../collaboration/collab.hooks.js";
+import { activityRecorder } from "../activity/activity.recorder.js";
 
 export class DocumentService {
   /**
@@ -112,6 +118,15 @@ export class DocumentService {
       return this.rethrowMissingFolderAsNotFound(error, workspaceId, input.folderId);
     }
 
+    await activityRecorder.record({
+      workspaceId,
+      actorId: actorUserId,
+      type: ActivityEventType.DOCUMENT_CREATED,
+      documentId: document.id,
+      folderId: document.folderId ?? undefined,
+      data: { documentName: document.name },
+    });
+
     return toDocumentDTO(document);
   }
 
@@ -184,12 +199,25 @@ export class DocumentService {
       throw new ForbiddenError("You do not have permission to rename this document");
     }
 
+    // Old name for the activity feed (null when no activity sink is installed)
+    const before = await activityRecorder.documentSnapshot(workspaceId, documentId);
+
     const updated = await documentRepository.update(workspaceId, documentId, {
       name: input.name,
     });
 
     if (!updated) {
       throw new NotFoundError("Document not found");
+    }
+
+    if (!before || before.name !== updated.name) {
+      await activityRecorder.record({
+        workspaceId,
+        actorId: actorUserId,
+        type: ActivityEventType.DOCUMENT_RENAMED,
+        documentId: updated.id,
+        data: { documentName: updated.name, oldName: before?.name ?? null, newName: updated.name },
+      });
     }
 
     return toDocumentDTO(updated);
@@ -215,6 +243,7 @@ export class DocumentService {
     }
 
     // Validate destination folder if moving into a folder
+    let targetFolderName: string | null = null;
     if (input.folderId !== null) {
       const targetFolder = await folderRepository.findById(
         workspaceId,
@@ -224,7 +253,11 @@ export class DocumentService {
       if (!targetFolder) {
         throw new NotFoundError("Folder not found");
       }
+      targetFolderName = targetFolder.name;
     }
+
+    // Origin folder for the activity feed (null when no activity sink is installed)
+    const before = await activityRecorder.documentSnapshot(workspaceId, documentId);
 
     let moved: Awaited<ReturnType<typeof documentRepository.moveDocument>>;
     try {
@@ -239,6 +272,21 @@ export class DocumentService {
 
     if (!moved) {
       throw new NotFoundError("Document not found");
+    }
+
+    if (!before || before.folderId !== moved.folderId) {
+      await activityRecorder.record({
+        workspaceId,
+        actorId: actorUserId,
+        type: ActivityEventType.DOCUMENT_MOVED,
+        documentId: moved.id,
+        data: {
+          documentName: moved.name,
+          fromFolderId: before?.folderId ?? null,
+          toFolderId: moved.folderId ?? null,
+          toFolderName: targetFolderName,
+        },
+      });
     }
 
     return toDocumentDTO(moved);
@@ -262,6 +310,9 @@ export class DocumentService {
       throw new ForbiddenError("You do not have permission to delete this document");
     }
 
+    // Name for the activity feed, read before the row is gone
+    const before = await activityRecorder.documentSnapshot(workspaceId, documentId);
+
     // DATA-08: the DELETE locks the document row first, so it waits for any comment-creating
     // transaction holding FOR KEY SHARE on it; the comment cleanup is a separate, later
     // statement and therefore sees a comment that committed during that wait. The 10s budget
@@ -284,6 +335,14 @@ export class DocumentService {
 
     // Post-commit: close the live editing session, if any (its unsaved edits are discarded)
     collaborationHooks.documentsDeleted([documentId]);
+
+    // The document row is gone, so its id goes in `data` rather than the foreign-key column
+    await activityRecorder.record({
+      workspaceId,
+      actorId: actorUserId,
+      type: ActivityEventType.DOCUMENT_DELETED,
+      data: { documentId, documentName: before?.name ?? null },
+    });
 
     return { message: "Document deleted successfully" };
   }

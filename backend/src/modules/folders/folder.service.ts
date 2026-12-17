@@ -14,7 +14,12 @@ import type {
   UpdateFolderInput,
   MoveFolderInput,
 } from "./folder.validator.js";
-import { WorkspaceRole, Prisma, CommentTargetType } from "../../generated/prisma/client.js";
+import {
+  WorkspaceRole,
+  Prisma,
+  CommentTargetType,
+  ActivityEventType,
+} from "../../generated/prisma/client.js";
 import {
   NotFoundError,
   ForbiddenError,
@@ -22,6 +27,7 @@ import {
   ConflictError,
 } from "../../errors/app.error.js";
 import { collaborationHooks } from "../collaboration/collab.hooks.js";
+import { activityRecorder } from "../activity/activity.recorder.js";
 
 /** True when both ID lists contain exactly the same IDs (order-insensitive). */
 function sameIdSet(a: string[], b: string[]): boolean {
@@ -88,15 +94,14 @@ export class FolderService {
     }
 
     // 4. Persist the new folder with concurrency guard against race conditions
+    let folder: Awaited<ReturnType<typeof folderRepository.create>>;
     try {
-      const folder = await folderRepository.create({
+      folder = await folderRepository.create({
         workspaceId,
         name: normalizedName,
         parentFolderId,
         createdById: actorUserId,
       });
-
-      return toFolderDTO(folder);
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -119,6 +124,16 @@ export class FolderService {
       }
       throw error;
     }
+
+    await activityRecorder.record({
+      workspaceId,
+      actorId: actorUserId,
+      type: ActivityEventType.FOLDER_CREATED,
+      folderId: folder.id,
+      data: { folderName: folder.name, parentFolderId: folder.parentFolderId ?? null },
+    });
+
+    return toFolderDTO(folder);
   }
 
   /**
@@ -198,16 +213,11 @@ export class FolderService {
     }
 
     // 4. Perform update with concurrency guard against race conditions
+    let updated: Awaited<ReturnType<typeof folderRepository.update>>;
     try {
-      const updated = await folderRepository.update(workspaceId, folderId, {
+      updated = await folderRepository.update(workspaceId, folderId, {
         name: normalizedName,
       });
-
-      if (!updated) {
-        throw new NotFoundError("Folder not found");
-      }
-
-      return toFolderDTO(updated);
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -219,6 +229,22 @@ export class FolderService {
       }
       throw error;
     }
+
+    if (!updated) {
+      throw new NotFoundError("Folder not found");
+    }
+
+    if (existing.name !== updated.name) {
+      await activityRecorder.record({
+        workspaceId,
+        actorId: actorUserId,
+        type: ActivityEventType.FOLDER_RENAMED,
+        folderId: updated.id,
+        data: { folderName: updated.name, oldName: existing.name, newName: updated.name },
+      });
+    }
+
+    return toFolderDTO(updated);
   }
 
   /**
@@ -241,15 +267,17 @@ export class FolderService {
     const membership = await getMembershipOrThrow(membershipRepository, workspaceId, actorUserId);
     this.assertCanModifyFolders(membership.role);
 
+    // Origin parent for the activity feed (null when no activity sink is installed)
+    const before = await activityRecorder.folderSnapshot(workspaceId, folderId);
+
     // 2. Perform atomic reparenting with transactional cycle protection & duplicate detection
+    let moved: Awaited<ReturnType<typeof folderRepository.moveFolder>>;
     try {
-      const moved = await folderRepository.moveFolder(
+      moved = await folderRepository.moveFolder(
         workspaceId,
         folderId,
         input.parentFolderId,
       );
-
-      return toFolderDTO(moved);
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -261,6 +289,22 @@ export class FolderService {
       }
       throw error;
     }
+
+    if (!before || before.parentFolderId !== moved.parentFolderId) {
+      await activityRecorder.record({
+        workspaceId,
+        actorId: actorUserId,
+        type: ActivityEventType.FOLDER_MOVED,
+        folderId: moved.id,
+        data: {
+          folderName: moved.name,
+          fromParentFolderId: before?.parentFolderId ?? null,
+          toParentFolderId: moved.parentFolderId ?? null,
+        },
+      });
+    }
+
+    return toFolderDTO(moved);
   }
 
   /**
@@ -286,6 +330,9 @@ export class FolderService {
     // Fast path outside the transaction: non-members (404) and VIEWERs (403) never open one.
     const membership = await getMembershipOrThrow(membershipRepository, workspaceId, actorUserId);
     this.assertCanModifyFolders(membership.role);
+
+    // Name for the activity feed, read before the row is gone
+    const before = await activityRecorder.folderSnapshot(workspaceId, folderId);
 
     const deletedDocumentIds = await prisma.$transaction(
       async (tx) => {
@@ -381,6 +428,18 @@ export class FolderService {
     if (Array.isArray(deletedDocumentIds) && deletedDocumentIds.length > 0) {
       collaborationHooks.documentsDeleted(deletedDocumentIds);
     }
+
+    // The folder row is gone, so its id goes in `data` rather than the foreign-key column
+    await activityRecorder.record({
+      workspaceId,
+      actorId: actorUserId,
+      type: ActivityEventType.FOLDER_DELETED,
+      data: {
+        folderId,
+        folderName: before?.name ?? null,
+        documentCount: Array.isArray(deletedDocumentIds) ? deletedDocumentIds.length : 0,
+      },
+    });
 
     return { message: "Folder deleted successfully" };
   }

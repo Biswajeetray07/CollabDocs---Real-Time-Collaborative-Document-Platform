@@ -1,3 +1,5 @@
+import { escapeHtml } from "../../lib/html.js";
+
 export const verificationEmailTemplate = (name: string, otp: string) => `
 <!DOCTYPE html>
 <html>
@@ -24,7 +26,7 @@ export const verificationEmailTemplate = (name: string, otp: string) => `
       <h1>CollabDocs</h1>
     </div>
     <div class="content">
-      <h2>Hello, ${name}!</h2>
+      <h2>Hello, ${escapeHtml(name)}!</h2>
       <p>Thank you for signing up for CollabDocs. To complete your registration and secure your account, please verify your email address using the code below.</p>
       
       <div class="otp-box">
