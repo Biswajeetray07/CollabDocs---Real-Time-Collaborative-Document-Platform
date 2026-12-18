@@ -22,7 +22,7 @@ vi.mock("./auth.repository.js", () => ({
   authRepository: {
     findUserByEmail: vi.fn(),
     createSession: vi.fn(),
-    createUserWithVerification: vi.fn(),
+    createPendingRegistration: vi.fn(),
     findUserPasswordHashById: vi.fn(),
     updatePasswordAndRevokeSessions: vi.fn(),
     findUserWithLatestPasswordReset: vi.fn(),
@@ -143,7 +143,7 @@ describe("SEC-05 password byte limit over HTTP", () => {
 
     await expectPasswordTooLong(res, "password");
     expect(mockRepo.findUserByEmail).not.toHaveBeenCalled();
-    expect(mockRepo.createUserWithVerification).not.toHaveBeenCalled();
+    expect(mockRepo.createPendingRegistration).not.toHaveBeenCalled();
   });
 
   it("POST /reset-password rejects a new password over 72 bytes before the code is checked", async () => {

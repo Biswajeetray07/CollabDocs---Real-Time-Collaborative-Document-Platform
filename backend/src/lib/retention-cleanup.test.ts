@@ -14,7 +14,7 @@ import {
 vi.mock("../modules/auth/auth.repository.js", () => ({
   authRepository: {
     deleteExpiredSessions: vi.fn(),
-    deleteExpiredEmailVerifications: vi.fn(),
+    deleteExpiredPendingRegistrations: vi.fn(),
     deleteExpiredPasswordResets: vi.fn(),
   },
 }));
@@ -46,7 +46,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(FIXED_NOW);
   repo.deleteExpiredSessions.mockResolvedValue(3);
-  repo.deleteExpiredEmailVerifications.mockResolvedValue(2);
+  repo.deleteExpiredPendingRegistrations.mockResolvedValue(2);
   repo.deleteExpiredPasswordResets.mockResolvedValue(1);
 });
 
@@ -60,20 +60,20 @@ describe("runRetentionCleanup", () => {
   it("deletes from all three tables with the same cutoff and returns the counts", async () => {
     const result = await runRetentionCleanup();
 
-    expect(result).toEqual({ sessions: 3, emailVerifications: 2, passwordResets: 1 });
+    expect(result).toEqual({ sessions: 3, pendingRegistrations: 2, passwordResets: 1 });
     expect(repo.deleteExpiredSessions).toHaveBeenCalledTimes(1);
-    expect(repo.deleteExpiredEmailVerifications).toHaveBeenCalledTimes(1);
+    expect(repo.deleteExpiredPendingRegistrations).toHaveBeenCalledTimes(1);
     expect(repo.deleteExpiredPasswordResets).toHaveBeenCalledTimes(1);
 
     const [sessionCutoff] = repo.deleteExpiredSessions.mock.calls[0];
     expect(sessionCutoff.getTime()).toBe(FIXED_NOW.getTime());
-    expect(repo.deleteExpiredEmailVerifications.mock.calls[0][0]).toBe(sessionCutoff);
+    expect(repo.deleteExpiredPendingRegistrations.mock.calls[0][0]).toBe(sessionCutoff);
     expect(repo.deleteExpiredPasswordResets.mock.calls[0][0]).toBe(sessionCutoff);
 
     expect(log.info).toHaveBeenCalledWith(
       expect.objectContaining({
         sessions: 3,
-        emailVerifications: 2,
+        pendingRegistrations: 2,
         passwordResets: 1,
         cutoff: FIXED_NOW.toISOString(),
       }),
@@ -87,12 +87,12 @@ describe("runRetentionCleanup", () => {
 
     await expect(runRetentionCleanup()).resolves.toBeNull();
     expect(log.error).toHaveBeenCalledWith({ err: failure }, "Retention cleanup failed");
-    expect(repo.deleteExpiredEmailVerifications).not.toHaveBeenCalled();
+    expect(repo.deleteExpiredPendingRegistrations).not.toHaveBeenCalled();
 
     // The in-flight guard was released, so a later run is not skipped
     await expect(runRetentionCleanup()).resolves.toEqual({
       sessions: 3,
-      emailVerifications: 2,
+      pendingRegistrations: 2,
       passwordResets: 1,
     });
   });
@@ -109,7 +109,7 @@ describe("runRetentionCleanup", () => {
     expect(repo.deleteExpiredSessions).toHaveBeenCalledTimes(1);
 
     pending.resolve(5);
-    await expect(first).resolves.toEqual({ sessions: 5, emailVerifications: 2, passwordResets: 1 });
+    await expect(first).resolves.toEqual({ sessions: 5, pendingRegistrations: 2, passwordResets: 1 });
 
     // Guard released after completion
     await expect(runRetentionCleanup()).resolves.not.toBeNull();

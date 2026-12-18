@@ -29,10 +29,10 @@ vi.mock("../../lib/prisma.js", () => {
 vi.mock("./auth.repository.js", () => ({
   authRepository: {
     findUserByEmail: vi.fn(),
-    findUserWithLatestVerification: vi.fn(),
+    findPendingRegistrationByTokenHash: vi.fn(),
+    rotatePendingRegistrationCode: vi.fn(),
     findUserWithLatestPasswordReset: vi.fn(),
     issuePasswordResetOtp: vi.fn(),
-    issueVerificationOtp: vi.fn(),
   },
 }));
 
@@ -52,6 +52,10 @@ const mockRepo = vi.mocked(authRepository);
 
 const USER_ID = "00000000-0000-4000-8000-000000000001";
 const TOO_MANY = "Too many requests. Please try again later.";
+
+/** Well-formed registration tokens (43 base64url characters). */
+const TOKEN_A = "a".repeat(43);
+const TOKEN_B = "b".repeat(43);
 
 function makeUser(overrides: Partial<User> = {}): User {
   const created = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -127,11 +131,12 @@ beforeEach(() => {
   resetAuthRateLimits();
   vi.spyOn(logger, "warn").mockImplementation(() => undefined);
   mockRepo.findUserByEmail.mockResolvedValue(null);
-  // No account / no active code: verify and reset-password answer 400 "Invalid or expired"
-  mockRepo.findUserWithLatestVerification.mockResolvedValue(null);
+  // No sign-up behind the token: verify and resend-verification answer 404.
+  // No account: reset-password answers 400 "Invalid or expired".
+  mockRepo.findPendingRegistrationByTokenHash.mockResolvedValue(null);
+  mockRepo.rotatePendingRegistrationCode.mockResolvedValue({ status: "NOT_FOUND" });
   mockRepo.findUserWithLatestPasswordReset.mockResolvedValue(null);
   mockRepo.issuePasswordResetOtp.mockResolvedValue({ status: "ISSUED" });
-  mockRepo.issueVerificationOtp.mockResolvedValue({ status: "ISSUED" });
 });
 
 describe("SEC-01 auth rate limits over HTTP", { timeout: 30_000 }, () => {
@@ -195,18 +200,26 @@ describe("SEC-01 auth rate limits over HTTP", { timeout: 30_000 }, () => {
     expect(registeredLimited.body).toEqual(unknownLimited.body);
   });
 
-  it("resend-verification: 5 per address+email per hour", async () => {
-    const allowed = await sendTimes(5, "POST", "/api/auth/resend-verification", { email: "pending@example.com" });
-    expect(allowed.map((r) => r.status)).toEqual(Array(5).fill(200));
+  it("resend-verification: 5 per address+registration token per hour", async () => {
+    const allowed = await sendTimes(5, "POST", "/api/auth/resend-verification", { registrationToken: TOKEN_A });
+    expect(allowed.map((r) => r.status)).toEqual(Array(5).fill(404));
 
-    expect((await send("POST", "/api/auth/resend-verification", { email: "pending@example.com" })).status).toBe(429);
+    expect((await send("POST", "/api/auth/resend-verification", { registrationToken: TOKEN_A })).status).toBe(429);
+
+    // Same address, another sign-up: still evaluated normally
+    expect((await send("POST", "/api/auth/resend-verification", { registrationToken: TOKEN_B })).status).toBe(404);
   });
 
-  it("verify and reset-password: 10 per address+email per 15 minutes", async () => {
-    const verifyBody = { email: "pending@example.com", otp: "123456" };
+  it("verify: 10 per address+registration token per 15 minutes", async () => {
+    const verifyBody = { registrationToken: TOKEN_A, otp: "123456" };
     const verify = await sendTimes(10, "POST", "/api/auth/verify", verifyBody);
-    expect(verify.every((r) => r.status === 400)).toBe(true);
+    expect(verify.map((r) => r.status)).toEqual(Array(10).fill(404));
     expect((await send("POST", "/api/auth/verify", verifyBody)).status).toBe(429);
+
+    expect((await send("POST", "/api/auth/verify", { registrationToken: TOKEN_B, otp: "123456" })).status).toBe(404);
+  });
+
+  it("reset-password: 10 per address+email per 15 minutes", async () => {
 
     const resetBody = { email: "member@example.com", otp: "123456", newPassword: "a-new-valid-password" };
     const reset = await sendTimes(10, "POST", "/api/auth/reset-password", resetBody);

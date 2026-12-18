@@ -8,9 +8,9 @@ import { authController } from "./auth.controller.js";
 import {
   registerIpLimit,
   resendVerificationIpLimit,
-  resendVerificationEmailLimit,
+  resendVerificationTokenLimit,
   verifyIpLimit,
-  verifyEmailLimit,
+  verifyTokenLimit,
   loginIpLimit,
   loginEmailLimit,
   forgotPasswordIpLimit,
@@ -22,23 +22,24 @@ import {
 
 const router = Router();
 
-// SEC-01: per-address limits run before validation; per-address+email limits run after it
-// (they key on the normalized email). See auth.rate-limits.ts.
+// SEC-01: per-address limits run before validation; per-address+email (or +token) limits run
+// after it (they key on the validated value). See auth.rate-limits.ts.
 
-// Registration: creates new user or prompts unverified user to verify
+// Registration: starts a pending sign-up, emails a code, returns the registration token.
+// No account exists until the code is verified.
 router.post("/register", registerIpLimit, validate(registerSchema), authController.register);
 
-// Resend OTP: requests a new verification OTP for an existing unverified account
+// Resend code: emails a new code for the pending sign-up behind the registration token
 router.post(
   "/resend-verification",
   resendVerificationIpLimit,
   validate(resendVerificationSchema),
-  resendVerificationEmailLimit,
+  resendVerificationTokenLimit,
   authController.resendVerification,
 );
 
-// Verify OTP: checks the email verification code and marks the account verified
-router.post("/verify", verifyIpLimit, validate(verifyEmailSchema), verifyEmailLimit, authController.verifyEmail);
+// Verify code: creates the verified account and signs the user in (refresh cookie + access token)
+router.post("/verify", verifyIpLimit, validate(verifyEmailSchema), verifyTokenLimit, authController.verifyEmail);
 
 // Login: authenticates user, sets HttpOnly refresh cookie, returns access token in JSON
 router.post("/login", loginIpLimit, validate(loginSchema), loginEmailLimit, authController.login);

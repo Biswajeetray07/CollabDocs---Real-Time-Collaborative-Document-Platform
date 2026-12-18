@@ -3,7 +3,7 @@ import { authService, RefreshSessionError } from "./auth.service.js";
 import { sendSuccess } from "../../lib/response.js";
 import { env } from "../../config/env.js";
 import { UnauthorizedError } from "../../errors/app.error.js";
-import { toLoginResponseDTO, toRefreshTokenResponseDTO, type RegisterResponseDTO, type LoginResponseDTO, type RefreshTokenResponseDTO, type AuthMessageDTO} from "./auth.dto.js";
+import { toLoginResponseDTO, toRefreshTokenResponseDTO, type RegisterResponseDTO, type ResendVerificationResponseDTO, type LoginResponseDTO, type LoginResult, type RefreshTokenResponseDTO, type AuthMessageDTO} from "./auth.dto.js";
 
 /**
  * Refresh cookie options. maxAge is derived from the refresh JWT's own expiry
@@ -19,10 +19,28 @@ function refreshCookieOptions(expiresAt: Date): CookieOptions {
   };
 }
 
+/**
+ * Completes a sign-in (login, verify): the refresh token goes ONLY into the HttpOnly cookie;
+ * the JSON body carries the access token and user.
+ */
+function sendSignedIn(res: Response, result: LoginResult): void {
+  res.cookie(
+    "refreshToken",
+    result.refreshToken,
+    refreshCookieOptions(result.refreshTokenExpiresAt),
+  );
+
+  sendSuccess<LoginResponseDTO>(
+    res,
+    toLoginResponseDTO(result.accessToken, result.user),
+    200,
+  );
+}
+
 export class AuthController {
   /**
    * POST /api/auth/register
-   * Handles user registration.
+   * Starts a pending sign-up and emails a code; returns the registration token (201).
    */
   register = async (
     req: Request,
@@ -31,8 +49,7 @@ export class AuthController {
   ): Promise<void> => {
     try {
       const result = await authService.register(req.body);
-      const statusCode = result.status === "USER_CREATED" ? 201 : 200;
-      sendSuccess<RegisterResponseDTO>(res, result, statusCode);
+      sendSuccess<RegisterResponseDTO>(res, result, 201);
     } catch (error) {
       next(error);
     }
@@ -40,7 +57,7 @@ export class AuthController {
 
   /**
    * POST /api/auth/resend-verification
-   * Requests a fresh OTP for an unverified account.
+   * Emails a new code for the pending sign-up behind the registration token.
    */
   resendVerification = async (
     req: Request,
@@ -49,7 +66,7 @@ export class AuthController {
   ): Promise<void> => {
     try {
       const result = await authService.resendVerification(req.body);
-      sendSuccess<AuthMessageDTO>(res, result, 200);
+      sendSuccess<ResendVerificationResponseDTO>(res, result, 200);
     } catch (error) {
       next(error);
     }
@@ -57,7 +74,7 @@ export class AuthController {
 
   /**
    * POST /api/auth/verify
-   * Verifies an OTP sent to the user's email.
+   * Checks the sign-up code, creates the verified account and signs the user in.
    */
   verifyEmail = async (
     req: Request,
@@ -65,8 +82,11 @@ export class AuthController {
     next: NextFunction,
   ): Promise<void> => {
     try {
-      const result = await authService.verifyEmail(req.body);
-      sendSuccess<AuthMessageDTO>(res, result, 200);
+      const result = await authService.verifyEmail(req.body, {
+        userAgent: req.headers["user-agent"],
+        ipAddress: req.ip,
+      });
+      sendSignedIn(res, result);
     } catch (error) {
       next(error);
     }
@@ -86,20 +106,7 @@ export class AuthController {
         userAgent: req.headers["user-agent"],
         ipAddress: req.ip,
       });
-
-      // 1. Set the Refresh Token in an HttpOnly cookie
-      res.cookie(
-        "refreshToken",
-        result.refreshToken,
-        refreshCookieOptions(result.refreshTokenExpiresAt),
-      );
-
-      // 2. Return ONLY accessToken and user data in the JSON response
-      sendSuccess<LoginResponseDTO>(
-        res,
-        toLoginResponseDTO(result.accessToken, result.user),
-        200,
-      );
+      sendSignedIn(res, result);
     } catch (error) {
       next(error);
     }

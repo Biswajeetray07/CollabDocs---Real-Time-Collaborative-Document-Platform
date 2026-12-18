@@ -6,6 +6,7 @@ import { env } from "../../config/env.js";
 import { authRepository } from "./auth.repository.js";
 import { hashToken, verifyAccessToken, verifyRefreshToken } from "../../lib/jwt.js";
 import { hashPassword } from "../../lib/password.js";
+import { hashOTP } from "../../lib/otp.js";
 import { ServiceUnavailableError } from "../../errors/app.error.js";
 import { emailService } from "../../service/email/email.service.js";
 import { logger } from "../../lib/logger.js";
@@ -21,7 +22,10 @@ vi.mock("./auth.repository.js", () => ({
     revokeSessionByTokenHash: vi.fn(),
     findUserByEmail: vi.fn(),
     createSession: vi.fn(),
-    createUserWithVerification: vi.fn(),
+    createPendingRegistration: vi.fn(),
+    findPendingRegistrationByTokenHash: vi.fn(),
+    claimPendingRegistrationAttempt: vi.fn(),
+    completePendingRegistration: vi.fn(),
     issuePasswordResetOtp: vi.fn(),
   },
 }));
@@ -424,6 +428,94 @@ describe("POST /api/auth/login — refresh cookie lifetime", () => {
   });
 });
 
+// ─── POST /api/auth/verify (signs in) ────────────────────────────────────────
+
+describe("POST /api/auth/verify — signs the new account in", () => {
+  const REGISTRATION_TOKEN = "t".repeat(43);
+  const REGISTRATION_ID = "00000000-0000-4000-8000-000000000003";
+
+  function makePendingRegistration() {
+    const now = Date.now();
+    return {
+      id: REGISTRATION_ID,
+      email: "user@example.com",
+      passwordHash: "$2b$10$placeholder",
+      name: "Test User",
+      tokenHash: hashToken(REGISTRATION_TOKEN),
+      otpHash: hashOTP("123456", "email-verification"),
+      codeExpiresAt: new Date(now + 5 * 60 * 1000),
+      attempts: 0,
+      maxAttempts: 5,
+      sentAt: new Date(now - 60 * 1000),
+      expiresAt: new Date(now + DAY),
+      createdAt: new Date(now - 60 * 1000),
+      updatedAt: new Date(now - 60 * 1000),
+    };
+  }
+
+  async function postVerify(otp: string) {
+    return fetch(`${baseUrl}/api/auth/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ registrationToken: REGISTRATION_TOKEN, otp }),
+    });
+  }
+
+  it("returns the access token and user, and sets the refresh cookie like login", async () => {
+    mockRepo.findPendingRegistrationByTokenHash.mockResolvedValue(makePendingRegistration());
+    mockRepo.claimPendingRegistrationAttempt.mockResolvedValue({ status: "CLAIMED" });
+    mockRepo.completePendingRegistration.mockResolvedValue({
+      status: "COMPLETED",
+      user: { id: USER_ID, email: "user@example.com", name: "Test User", tokenVersion: 0 },
+    });
+    mockRepo.createSession.mockResolvedValue(makeSession("created"));
+
+    const res = await postVerify("123456");
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(Object.keys(body.data).sort()).toEqual(["accessToken", "user"]);
+    expect(body.data.user).toEqual({ id: USER_ID, email: "user@example.com", name: "Test User" });
+    expect(verifyAccessToken(body.data.accessToken).userId).toBe(USER_ID);
+    expect(mockRepo.findPendingRegistrationByTokenHash).toHaveBeenCalledWith(hashToken(REGISTRATION_TOKEN));
+
+    const cookies = refreshCookieHeaders(res);
+    expect(cookies).toHaveLength(1);
+    const [cookie] = cookies;
+    const token = cookieValue(cookie);
+    expect(verifyRefreshToken(token).userId).toBe(USER_ID);
+    expect(mockRepo.createSession.mock.calls[0][0].tokenHash).toBe(hashToken(token));
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("SameSite=Lax");
+    expect(cookie).toContain("Path=/api/auth");
+    expect(cookie.includes("Secure")).toBe(IS_PRODUCTION);
+  });
+
+  it("a wrong code is a 400 with no cookie and no session", async () => {
+    mockRepo.findPendingRegistrationByTokenHash.mockResolvedValue(makePendingRegistration());
+    mockRepo.claimPendingRegistrationAttempt.mockResolvedValue({ status: "CLAIMED" });
+
+    const res = await postVerify("654321");
+    const body = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(body.error.message).toBe("Invalid verification code");
+    expect(refreshCookieHeaders(res)).toHaveLength(0);
+    expect(mockRepo.completePendingRegistration).not.toHaveBeenCalled();
+    expect(mockRepo.createSession).not.toHaveBeenCalled();
+  });
+
+  it("an unknown or expired sign-up is a 404", async () => {
+    mockRepo.findPendingRegistrationByTokenHash.mockResolvedValue(null);
+
+    const res = await postVerify("123456");
+
+    expect(res.status).toBe(404);
+    expect(refreshCookieHeaders(res)).toHaveLength(0);
+    expect(mockRepo.claimPendingRegistrationAttempt).not.toHaveBeenCalled();
+  });
+});
+
 // ─── SEC-06: login failures must not reveal account existence ────────────────
 
 describe("POST /api/auth/login — unknown email vs wrong password (SEC-06)", () => {
@@ -488,11 +580,15 @@ describe("Email delivery failure does not change auth HTTP responses (REL-01)", 
     });
   }
 
-  it("POST /register returns 201 USER_CREATED although the verification email fails", async () => {
+  it("POST /register returns 201 with the registration token although the verification email fails", async () => {
     mockRepo.findUserByEmail.mockResolvedValue(null);
-    mockRepo.createUserWithVerification.mockResolvedValue({
-      user: makeUser({ isEmailVerified: false }),
-      verification: {} as never,
+    mockRepo.createPendingRegistration.mockResolvedValue({
+      status: "CREATED",
+      registration: {
+        id: "00000000-0000-4000-8000-000000000003",
+        email: "user@example.com",
+        name: null,
+      },
     });
     mockEmail.sendVerificationOTP.mockRejectedValueOnce(smtpDown());
 
@@ -500,7 +596,16 @@ describe("Email delivery failure does not change auth HTTP responses (REL-01)", 
     const body = await res.json();
 
     expect(res.status).toBe(201);
-    expect(body.data.status).toBe("USER_CREATED");
+    expect(body.data).toEqual({
+      registrationToken: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+      email: "user@example.com",
+      codeExpiresInSeconds: 600,
+      resendAvailableInSeconds: 60,
+    });
+    // Only the token's hash is stored
+    expect(mockRepo.createPendingRegistration.mock.calls[0][0].tokenHash).toBe(
+      hashToken(body.data.registrationToken),
+    );
   });
 
   it("POST /forgot-password returns an identical 200 body for a registered email (email failing) and an unknown one", async () => {
