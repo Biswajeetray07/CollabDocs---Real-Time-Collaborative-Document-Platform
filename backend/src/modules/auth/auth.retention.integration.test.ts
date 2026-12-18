@@ -11,7 +11,7 @@ import { authService, RefreshSessionError } from "./auth.service.js";
 // ---------------------------------------------------------------------------
 // DATA-07 integration — real PostgreSQL via the app's Prisma client.
 // Proves the retention cleanup deletes only rows with expiresAt < cutoff and
-// leaves refresh-token reuse detection and OTP rotation/attempt/lock behaviour
+// leaves refresh-token reuse detection and code rotation/attempt/lock behaviour
 // intact. Email delivery and socket disconnection are mocked.
 //
 // NOTE: the cleanup is global by design (it deletes every expired row in the
@@ -40,7 +40,8 @@ const REUSE_MESSAGE =
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 async function deleteTestUsers(): Promise<void> {
-  // Cascades sessions, email_verifications and password_resets
+  await prisma.pendingRegistration.deleteMany({ where: { email: { startsWith: TEST_PREFIX } } });
+  // Cascades sessions and password_resets
   await prisma.user.deleteMany({ where: { email: { startsWith: TEST_PREFIX } } });
 }
 
@@ -207,117 +208,108 @@ describe("DATA-07 session retention cleanup (real PostgreSQL)", { timeout: 60_00
   });
 });
 
-// ─── Email verification OTPs ─────────────────────────────────────────────────
+// ─── Pending sign-ups ────────────────────────────────────────────────────────
 
-describe("DATA-07 email verification retention cleanup (real PostgreSQL)", { timeout: 60_000 }, () => {
-  it("deletes expired codes (consumed or not) and preserves unexpired ones", async () => {
-    const user = await createUser();
-    const cutoff = new Date();
-    const fx = otpFixtures(user.id, cutoff);
-
-    const expiredConsumed = await prisma.emailVerification.create({ data: fx.expiredConsumed });
-    const expiredUnconsumed = await prisma.emailVerification.create({ data: fx.expiredUnconsumed });
-    const unexpiredConsumed = await prisma.emailVerification.create({ data: fx.unexpiredConsumed });
-    const boundary = await prisma.emailVerification.create({ data: fx.boundaryConsumed });
-    const active = await prisma.emailVerification.create({
+describe("DATA-07 pending sign-up retention cleanup (real PostgreSQL)", { timeout: 60_000 }, () => {
+  /** A sign-up row for a fresh test email; `expiresAt` is the 24-hour sign-up window. */
+  async function createPending(
+    expiresAt: Date,
+    overrides: { codeExpiresAt?: Date; attempts?: number; otpHash?: string } = {},
+  ) {
+    return prisma.pendingRegistration.create({
       data: {
-        userId: user.id,
-        otpHash: "data07-active",
-        expiresAt: new Date(cutoff.getTime() + 10 * MINUTE_MS),
-        attempts: 2,
+        email: `${TEST_PREFIX}${randomUUID()}@test.local`,
+        passwordHash: PASSWORD_HASH,
+        tokenHash: `${TEST_PREFIX}${randomUUID()}`,
+        otpHash: overrides.otpHash ?? "data07-pending",
+        codeExpiresAt: overrides.codeExpiresAt ?? expiresAt,
+        attempts: overrides.attempts ?? 0,
+        // Sent before the resend cooldown, so a resend below may rotate the code
+        sentAt: new Date(Date.now() - 2 * MINUTE_MS),
+        expiresAt,
       },
     });
+  }
 
-    const deleted = await authRepository.deleteExpiredEmailVerifications(cutoff);
-    expect(deleted).toBeGreaterThanOrEqual(2);
+  async function exists(id: string): Promise<boolean> {
+    return (await prisma.pendingRegistration.findUnique({ where: { id } })) !== null;
+  }
 
-    const remaining = new Set(
-      (await prisma.emailVerification.findMany({ where: { userId: user.id }, select: { id: true } })).map(
-        (r) => r.id,
-      ),
-    );
-    expect(remaining.has(expiredConsumed.id)).toBe(false);
-    expect(remaining.has(expiredUnconsumed.id)).toBe(false);
-    expect(remaining.has(unexpiredConsumed.id)).toBe(true);
-    expect(remaining.has(boundary.id)).toBe(true);
-    expect(remaining.has(active.id)).toBe(true);
+  it("deletes sign-ups whose 24-hour window ended and keeps live ones, even with an expired code", async () => {
+    const cutoff = new Date();
+    const expired = await createPending(new Date(cutoff.getTime() - HOUR_MS));
+    // Strict `<`: a sign-up expiring exactly at the cutoff is kept
+    const boundary = await createPending(new Date(cutoff.getTime()));
+    // The code expired but the sign-up is still live: "resend code" must keep working
+    const liveExpiredCode = await createPending(new Date(cutoff.getTime() + 20 * HOUR_MS), {
+      codeExpiresAt: new Date(cutoff.getTime() - HOUR_MS),
+    });
+    const active = await createPending(new Date(cutoff.getTime() + 20 * HOUR_MS), {
+      codeExpiresAt: new Date(cutoff.getTime() + 10 * MINUTE_MS),
+      attempts: 2,
+      otpHash: "data07-active",
+    });
 
-    const keptActive = await prisma.emailVerification.findUniqueOrThrow({ where: { id: active.id } });
+    const deleted = await authRepository.deleteExpiredPendingRegistrations(cutoff);
+    expect(deleted).toBeGreaterThanOrEqual(1);
+
+    expect(await exists(expired.id)).toBe(false);
+    expect(await exists(boundary.id)).toBe(true);
+    expect(await exists(liveExpiredCode.id)).toBe(true);
+    expect(await exists(active.id)).toBe(true);
+
+    const keptActive = await prisma.pendingRegistration.findUniqueOrThrow({ where: { id: active.id } });
     expect(keptActive.attempts).toBe(2);
-    expect(keptActive.consumedAt).toBeNull();
     expect(keptActive.otpHash).toBe("data07-active");
   });
 
-  it("leaves rotation and attempt counting unchanged for an active code after cleanup", async () => {
-    const user = await createUser();
+  it("the scheduled run reports pending sign-ups and leaves resend and attempt counting working", async () => {
     const cutoff = new Date();
-    const fx = otpFixtures(user.id, cutoff);
-    await prisma.emailVerification.create({ data: fx.expiredConsumed });
-    await prisma.emailVerification.create({ data: fx.expiredUnconsumed });
-    const active = await prisma.emailVerification.create({
-      data: {
-        userId: user.id,
-        otpHash: "data07-active",
-        expiresAt: new Date(cutoff.getTime() + 10 * MINUTE_MS),
-        attempts: 2,
-        // SEC-01: sent before the resend cooldown, so the reissue below may rotate it
-        sentAt: new Date(cutoff.getTime() - 2 * MINUTE_MS),
-      },
+    const expired = await createPending(new Date(cutoff.getTime() - HOUR_MS));
+    const active = await createPending(new Date(cutoff.getTime() + 20 * HOUR_MS), {
+      codeExpiresAt: new Date(cutoff.getTime() + 10 * MINUTE_MS),
+      attempts: 2,
     });
 
-    await runRetentionCleanup(cutoff);
+    const result = await runRetentionCleanup(cutoff);
+    expect(result?.pendingRegistrations).toBeGreaterThanOrEqual(1);
+    expect(await exists(expired.id)).toBe(false);
 
-    const newExpiry = new Date(Date.now() + 10 * MINUTE_MS);
-    const issued = await authRepository.issueVerificationOtp(user.id, {
-      otpHash: "data07-rotated",
-      expiresAt: newExpiry,
-    });
-    expect(issued).toEqual({ status: "ROTATED" });
+    const rotated = await authRepository.rotatePendingRegistrationCode(active.tokenHash, "data07-rotated");
+    expect(rotated).toMatchObject({ status: "ROTATED", registration: { id: active.id } });
 
-    const rotated = await prisma.emailVerification.findUniqueOrThrow({ where: { id: active.id } });
-    expect(rotated.otpHash).toBe("data07-rotated");
-    expect(rotated.attempts).toBe(2); // rotation preserves the attempt count
-    expect(rotated.consumedAt).toBeNull();
-    // No new row was issued
-    expect(await prisma.emailVerification.count({ where: { userId: user.id } })).toBe(1);
+    const after = await prisma.pendingRegistration.findUniqueOrThrow({ where: { id: active.id } });
+    expect(after.otpHash).toBe("data07-rotated");
+    expect(after.attempts).toBe(2); // rotating an active code preserves the attempt count
 
-    await expect(authRepository.claimVerificationAttempt(active.id)).resolves.toEqual({
+    await expect(authRepository.claimPendingRegistrationAttempt(active.id)).resolves.toEqual({
       status: "CLAIMED",
     });
-    const claimed = await prisma.emailVerification.findUniqueOrThrow({ where: { id: active.id } });
+    const claimed = await prisma.pendingRegistration.findUniqueOrThrow({ where: { id: active.id } });
     expect(claimed.attempts).toBe(3);
   });
 
   it("leaves the lock unchanged for an exhausted active code after cleanup", async () => {
-    const user = await createUser();
     const cutoff = new Date();
-    const fx = otpFixtures(user.id, cutoff);
-    await prisma.emailVerification.create({ data: fx.expiredUnconsumed });
-    const exhausted = await prisma.emailVerification.create({
-      data: {
-        userId: user.id,
-        otpHash: "data07-exhausted",
-        expiresAt: new Date(cutoff.getTime() + 10 * MINUTE_MS),
-        attempts: 5,
-        maxAttempts: 5,
-      },
+    const exhausted = await createPending(new Date(cutoff.getTime() + 20 * HOUR_MS), {
+      codeExpiresAt: new Date(cutoff.getTime() + 10 * MINUTE_MS),
+      attempts: 5,
+      otpHash: "data07-exhausted",
     });
 
     await runRetentionCleanup(cutoff);
 
-    const issued = await authRepository.issueVerificationOtp(user.id, {
-      otpHash: "data07-should-not-apply",
-      expiresAt: new Date(Date.now() + 10 * MINUTE_MS),
-    });
-    expect(issued).toEqual({ status: "LOCKED" });
+    const refused = await authRepository.rotatePendingRegistrationCode(
+      exhausted.tokenHash,
+      "data07-should-not-apply",
+    );
+    expect(refused).toMatchObject({ status: "LOCKED" });
 
-    const unchanged = await prisma.emailVerification.findUniqueOrThrow({ where: { id: exhausted.id } });
+    const unchanged = await prisma.pendingRegistration.findUniqueOrThrow({ where: { id: exhausted.id } });
     expect(unchanged.otpHash).toBe("data07-exhausted");
     expect(unchanged.attempts).toBe(5);
-    expect(unchanged.consumedAt).toBeNull();
-    expect(await prisma.emailVerification.count({ where: { userId: user.id } })).toBe(1);
 
-    await expect(authRepository.claimVerificationAttempt(exhausted.id)).resolves.toEqual({
+    await expect(authRepository.claimPendingRegistrationAttempt(exhausted.id)).resolves.toEqual({
       status: "EXHAUSTED",
     });
   });

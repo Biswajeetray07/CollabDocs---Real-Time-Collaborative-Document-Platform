@@ -5,6 +5,8 @@ import {
   resetPasswordSchema,
   changePasswordSchema,
   loginSchema,
+  verifyEmailSchema,
+  resendVerificationSchema,
   PASSWORD_TOO_LONG_MESSAGE,
 } from "./auth.validator.js";
 
@@ -113,5 +115,44 @@ describe("password VERIFICATION fields are not limited (legacy long passwords ke
     });
 
     expect(result.success).toBe(true);
+  });
+});
+
+describe("registration token (verify, resend-verification)", () => {
+  // 32 random bytes as base64url without padding: always 43 characters of [A-Za-z0-9_-]
+  const VALID_TOKEN = "Ab3_-".repeat(8) + "xyz";
+
+  it("the fixture is 43 characters", () => {
+    expect(VALID_TOKEN).toHaveLength(43);
+  });
+
+  it("accepts a well-formed token, unchanged", () => {
+    const verify = verifyEmailSchema.safeParse({ registrationToken: VALID_TOKEN, otp: "123456" });
+    const resend = resendVerificationSchema.safeParse({ registrationToken: VALID_TOKEN });
+
+    expect(verify.success && verify.data.registrationToken).toBe(VALID_TOKEN);
+    expect(resend.success && resend.data.registrationToken).toBe(VALID_TOKEN);
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["42 characters", VALID_TOKEN.slice(1)],
+    ["44 characters", VALID_TOKEN + "a"],
+    ["standard base64 characters", "+/".repeat(21) + "a"],
+    ["padding", VALID_TOKEN.slice(1) + "="],
+    ["surrounding spaces", ` ${VALID_TOKEN.slice(2)} `],
+  ])("rejects a token with %s", (_label, registrationToken) => {
+    const verify = verifyEmailSchema.safeParse({ registrationToken, otp: "123456" });
+    const resend = resendVerificationSchema.safeParse({ registrationToken });
+
+    expect(messagesFor(verify, "registrationToken")).toHaveLength(1);
+    expect(messagesFor(resend, "registrationToken")).toHaveLength(1);
+  });
+
+  it("verify no longer takes an email: the token alone identifies the sign-up", () => {
+    const result = verifyEmailSchema.safeParse({ email: "user@example.com", otp: "123456" });
+
+    expect(result.success).toBe(false);
+    expect(messagesFor(result, "registrationToken")).toHaveLength(1);
   });
 });

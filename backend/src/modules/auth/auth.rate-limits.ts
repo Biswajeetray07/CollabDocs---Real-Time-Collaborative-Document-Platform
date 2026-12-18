@@ -3,17 +3,19 @@ import {
   rateLimit,
   clientIp,
   validatedEmail,
+  validatedBodyField,
   type RateLimitMiddleware,
 } from "../../middleware/rate-limit.middleware.js";
+import { hashToken } from "../../lib/jwt.js";
 
 /**
  * SEC-01: rate limits for the auth routes.
  *
  * Two layers per public route:
  * - per client address, placed BEFORE validation, so malformed floods are counted too;
- * - per client address + email, placed AFTER validation (normalized email). Keying on the
- *   pair, never on the email alone, means an attacker cannot lock a real user out of their
- *   own account by burning that email's budget from elsewhere.
+ * - per client address + email (or + registration token for the sign-up code routes),
+ *   placed AFTER validation. Keying on the pair, never on the email or token alone, means an
+ *   attacker cannot lock a real user out by burning that budget from elsewhere.
  * Every request counts, successful or not. Limits are identical for registered and unknown
  * emails, so a 429 says nothing about whether an account exists.
  */
@@ -30,6 +32,12 @@ function byIpAndEmail(req: Request, res: Response): string | null {
   return email === null ? null : `${clientIp(req)}|${email}`;
 }
 
+/** The registration token is a secret: only its hash is kept in the limiter's memory. */
+function byIpAndRegistrationToken(req: Request, res: Response): string | null {
+  const token = validatedBodyField(res, "registrationToken");
+  return token === null ? null : `${clientIp(req)}|${hashToken(token)}`;
+}
+
 // login, verify, reset-password: guessing endpoints (passwords and codes)
 export const loginIpLimit = rateLimit({
   name: "login:ip", windowMs: 15 * MINUTE_MS, max: 50, key: byIp,
@@ -41,8 +49,8 @@ export const loginEmailLimit = rateLimit({
 export const verifyIpLimit = rateLimit({
   name: "verify:ip", windowMs: 15 * MINUTE_MS, max: 50, key: byIp,
 });
-export const verifyEmailLimit = rateLimit({
-  name: "verify:ip+email", windowMs: 15 * MINUTE_MS, max: 10, key: byIpAndEmail,
+export const verifyTokenLimit = rateLimit({
+  name: "verify:ip+token", windowMs: 15 * MINUTE_MS, max: 10, key: byIpAndRegistrationToken,
 });
 
 export const resetPasswordIpLimit = rateLimit({
@@ -57,8 +65,8 @@ export const resetPasswordEmailLimit = rateLimit({
 export const resendVerificationIpLimit = rateLimit({
   name: "resend-verification:ip", windowMs: HOUR_MS, max: 20, key: byIp,
 });
-export const resendVerificationEmailLimit = rateLimit({
-  name: "resend-verification:ip+email", windowMs: HOUR_MS, max: 5, key: byIpAndEmail,
+export const resendVerificationTokenLimit = rateLimit({
+  name: "resend-verification:ip+token", windowMs: HOUR_MS, max: 5, key: byIpAndRegistrationToken,
 });
 
 export const forgotPasswordIpLimit = rateLimit({
@@ -68,7 +76,7 @@ export const forgotPasswordEmailLimit = rateLimit({
   name: "forgot-password:ip+email", windowMs: HOUR_MS, max: 5, key: byIpAndEmail,
 });
 
-// register: creates accounts and sends email
+// register: starts sign-ups and sends email (the 60 s per-email cooldown also applies)
 export const registerIpLimit = rateLimit({
   name: "register:ip", windowMs: HOUR_MS, max: 5, key: byIp,
 });
@@ -85,11 +93,11 @@ const ALL_AUTH_RATE_LIMITS: readonly RateLimitMiddleware[] = [
   loginIpLimit,
   loginEmailLimit,
   verifyIpLimit,
-  verifyEmailLimit,
+  verifyTokenLimit,
   resetPasswordIpLimit,
   resetPasswordEmailLimit,
   resendVerificationIpLimit,
-  resendVerificationEmailLimit,
+  resendVerificationTokenLimit,
   forgotPasswordIpLimit,
   forgotPasswordEmailLimit,
   registerIpLimit,

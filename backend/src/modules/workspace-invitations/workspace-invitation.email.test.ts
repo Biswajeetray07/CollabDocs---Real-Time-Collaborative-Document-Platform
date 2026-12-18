@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from "vitest";
 import { WorkspaceInvitationService } from "./workspace-invitation.service.js";
-import { registerInvitationMailer } from "./invitation-mailer.js";
+import { registerInvitationMailer, type InvitationEmailSender } from "./invitation-mailer.js";
 import { Prisma, WorkspaceRole, WorkspaceInvitationStatus } from "../../generated/prisma/client.js";
 import { ConflictError, ForbiddenError } from "../../errors/app.error.js";
 import type { RawWorkspaceInvitationRecord } from "./workspace-invitation.dto.js";
@@ -39,7 +39,8 @@ function makeRecord(): RawWorkspaceInvitationRecord {
 let mockRepo: Record<string, ReturnType<typeof vi.fn>>;
 let mockDb: { $transaction: ReturnType<typeof vi.fn> };
 let service: WorkspaceInvitationService;
-let sender: { sendWorkspaceInvitation: ReturnType<typeof vi.fn> };
+type SendWorkspaceInvitation = InvitationEmailSender["sendWorkspaceInvitation"];
+let sender: { sendWorkspaceInvitation: Mock<SendWorkspaceInvitation> };
 let unregister: () => void;
 
 beforeEach(() => {
@@ -63,7 +64,7 @@ beforeEach(() => {
     { emitNotificationsCreated: vi.fn() } as any,
   );
 
-  sender = { sendWorkspaceInvitation: vi.fn().mockResolvedValue(undefined) };
+  sender = { sendWorkspaceInvitation: vi.fn<SendWorkspaceInvitation>().mockResolvedValue(undefined) };
   unregister = registerInvitationMailer(sender, APP_URL);
 });
 

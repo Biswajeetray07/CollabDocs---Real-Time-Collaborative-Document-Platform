@@ -1,6 +1,10 @@
 import { prisma } from "../../lib/prisma.js";
 import { Prisma } from "../../generated/prisma/client.js";
-import { ConflictError } from "../../errors/app.error.js";
+import {
+  OTP_RESEND_COOLDOWN_MS,
+  REGISTRATION_CODE_TTL_MS,
+  REGISTRATION_TTL_MS,
+} from "./auth.constants.js";
 
 export type OtpUnavailableReason = "NOT_FOUND" | "CONSUMED" | "EXHAUSTED" | "EXPIRED";
 
@@ -22,8 +26,55 @@ export type OtpAttemptClaimResult =
  */
 export type OtpIssueResult = { status: "ISSUED" | "ROTATED" | "LOCKED" | "COOLDOWN" };
 
-/** SEC-01: minimum time between two code emails for the same active code. */
-export const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+// ─── Pending registrations ───────────────────────────────────────────────────
+
+/** The account owner and sign-up data the service needs after a pending-registration write. */
+export interface PendingRegistrationContact {
+  id: string;
+  email: string;
+  name: string | null;
+}
+
+export type CreatePendingRegistrationResult =
+  | { status: "CREATED"; registration: PendingRegistrationContact }
+  /** A verified account already uses this email. */
+  | { status: "ACCOUNT_EXISTS" }
+  /** A code went to this email less than OTP_RESEND_COOLDOWN_MS ago (any sign-up for it). */
+  | { status: "COOLDOWN"; retryAfterMs: number };
+
+export type RotateRegistrationCodeResult =
+  /** A new code is stored (attempts kept while the old code was still active). */
+  | {
+      status: "ROTATED";
+      registration: PendingRegistrationContact;
+      codeExpiresAt: Date;
+    }
+  /** No live sign-up for this token (never existed, expired, or already completed). */
+  | { status: "NOT_FOUND" }
+  /** The active code used up its attempts; a new one only after it expires. */
+  | { status: "LOCKED"; retryAfterMs: number }
+  /** The current code was emailed less than OTP_RESEND_COOLDOWN_MS ago. */
+  | { status: "COOLDOWN"; retryAfterMs: number };
+
+export type CompleteRegistrationResult =
+  | {
+      status: "COMPLETED";
+      user: { id: string; email: string; name: string | null; tokenVersion: number };
+    }
+  /** The sign-up row or its code changed since it was checked (completed, rotated, expired). */
+  | { status: "CODE_UNAVAILABLE" }
+  /** Another sign-up for this email finished first; this one was discarded. */
+  | { status: "ACCOUNT_EXISTS" };
+
+/**
+ * Serializes every registration write for one email (create, complete) inside the current
+ * transaction, so the cooldown check and account creation cannot race. A transaction-scoped
+ * advisory lock: released on commit or rollback. $executeRaw, because the lock function
+ * returns `void`, which $queryRaw cannot read.
+ */
+async function lockRegistrationEmail(tx: Prisma.TransactionClient, email: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`registration:${email}`}, 0))`;
+}
 
 /**
  * Decides what happens to an active (unconsumed, unexpired) code on reissue, before any
@@ -82,207 +133,269 @@ export class AuthRepository {
     });
   }
 
+  // ─── Pending registrations ─────────────────────────────────────────────────
+
   /**
-   * Atomically creates a new unverified user and their first verification OTP.
-   * Concurrency Safe: Catches P2002 unique constraint violations and translates to ConflictError.
+   * Starts a sign-up: stores the email, password hash, name and the first code under the
+   * browser's token hash. Serialized per email.
+   * - A verified account already uses the email: ACCOUNT_EXISTS, nothing stored.
+   * - A code was emailed for this email (by any live sign-up) less than
+   *   OTP_RESEND_COOLDOWN_MS ago: COOLDOWN, nothing stored (SEC-01: stops inbox flooding).
+   * - Otherwise CREATED. An account created before verification existed (unverified user
+   *   row) does not block a sign-up; completing it upgrades that row.
    */
-  async createUserWithVerification(data: {
+  async createPendingRegistration(data: {
     email: string;
     passwordHash: string;
     name?: string;
+    tokenHash: string;
     otpHash: string;
-    expiresAt: Date;
-  }) {
+  }): Promise<CreatePendingRegistrationResult> {
+    return prisma.$transaction(async (tx): Promise<CreatePendingRegistrationResult> => {
+      await lockRegistrationEmail(tx, data.email);
+      // Taken after the lock, so a sign-up that waited sees the one before it as "just sent"
+      const now = new Date();
+
+      const verified = await tx.user.findFirst({
+        where: { email: data.email, isEmailVerified: true },
+        select: { id: true },
+      });
+      if (verified) return { status: "ACCOUNT_EXISTS" };
+
+      const lastSent = await tx.pendingRegistration.findFirst({
+        where: { email: data.email, expiresAt: { gt: now } },
+        orderBy: { sentAt: "desc" },
+        select: { sentAt: true },
+      });
+      if (lastSent) {
+        const elapsed = now.getTime() - lastSent.sentAt.getTime();
+        if (elapsed < OTP_RESEND_COOLDOWN_MS) {
+          return { status: "COOLDOWN", retryAfterMs: OTP_RESEND_COOLDOWN_MS - elapsed };
+        }
+      }
+
+      const registration = await tx.pendingRegistration.create({
+        data: {
+          email: data.email,
+          passwordHash: data.passwordHash,
+          name: data.name ?? null,
+          tokenHash: data.tokenHash,
+          otpHash: data.otpHash,
+          codeExpiresAt: new Date(now.getTime() + REGISTRATION_CODE_TTL_MS),
+          sentAt: now,
+          expiresAt: new Date(now.getTime() + REGISTRATION_TTL_MS),
+        },
+        select: { id: true, email: true, name: true },
+      });
+
+      return { status: "CREATED", registration };
+    }, { maxWait: 10000, timeout: 15000 });
+  }
+
+  /** The sign-up a browser's token belongs to, live or expired; null when there is none. */
+  async findPendingRegistrationByTokenHash(tokenHash: string) {
+    return prisma.pendingRegistration.findUnique({
+      where: { tokenHash },
+    });
+  }
+
+  /**
+   * Atomically reserves one attempt on a sign-up's current code before it is checked: a
+   * single conditional UPDATE (sign-up and code unexpired, attempts left), so concurrent
+   * submissions can never exceed maxAttempts in total.
+   * Refusals, in order: NOT_FOUND (sign-up gone or expired), EXPIRED (code expired; a resend
+   * gives a new one), EXHAUSTED (attempts used up on a still-active code).
+   */
+  async claimPendingRegistrationAttempt(id: string): Promise<OtpAttemptClaimResult> {
+    const now = new Date();
+
+    const claimed = await prisma.pendingRegistration.updateMany({
+      where: {
+        id,
+        expiresAt: { gt: now },
+        codeExpiresAt: { gt: now },
+        attempts: { lt: prisma.pendingRegistration.fields.maxAttempts },
+      },
+      data: { attempts: { increment: 1 } },
+    });
+    if (claimed.count === 1) return { status: "CLAIMED" };
+
+    const record = await prisma.pendingRegistration.findUnique({
+      where: { id },
+      select: { expiresAt: true, codeExpiresAt: true, attempts: true, maxAttempts: true },
+    });
+    if (!record || record.expiresAt <= now) return { status: "NOT_FOUND" };
+    if (record.codeExpiresAt <= now) return { status: "EXPIRED" };
+    if (record.attempts >= record.maxAttempts) return { status: "EXHAUSTED" };
+    // Claimable again by now: its state changed underneath us. Refuse rather than grant an
+    // unaccounted attempt.
+    return { status: "NOT_FOUND" };
+  }
+
+  /**
+   * "Resend code" for the sign-up behind `tokenHash`, with the same rules as other codes:
+   * - still-active code with its attempts used up: LOCKED until it expires;
+   * - current code emailed less than OTP_RESEND_COOLDOWN_MS ago: COOLDOWN;
+   * - otherwise the code is replaced (ROTATED). Its attempt count is kept while the old code
+   *   was still active, so resending never resets the guessing budget; an expired code is
+   *   replaced with a full budget.
+   * The new code never outlives the sign-up itself. Serialized per sign-up (row lock).
+   */
+  async rotatePendingRegistrationCode(
+    tokenHash: string,
+    otpHash: string,
+  ): Promise<RotateRegistrationCodeResult> {
+    return prisma.$transaction(async (tx): Promise<RotateRegistrationCodeResult> => {
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "pending_registrations" WHERE "tokenHash" = ${tokenHash} FOR UPDATE`;
+      if (locked.length === 0) return { status: "NOT_FOUND" };
+      // Taken after the row lock, so a resend that waited sees the one before it as "just sent"
+      const now = new Date();
+
+      const current = await tx.pendingRegistration.findUnique({
+        where: { id: locked[0].id },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          codeExpiresAt: true,
+          attempts: true,
+          maxAttempts: true,
+          sentAt: true,
+          expiresAt: true,
+        },
+      });
+      if (!current || current.expiresAt <= now) return { status: "NOT_FOUND" };
+
+      const codeActive = current.codeExpiresAt > now;
+      if (codeActive && current.attempts >= current.maxAttempts) {
+        return {
+          status: "LOCKED",
+          retryAfterMs: current.codeExpiresAt.getTime() - now.getTime(),
+        };
+      }
+
+      const elapsed = now.getTime() - current.sentAt.getTime();
+      if (elapsed < OTP_RESEND_COOLDOWN_MS) {
+        return { status: "COOLDOWN", retryAfterMs: OTP_RESEND_COOLDOWN_MS - elapsed };
+      }
+
+      const codeExpiresAt = new Date(
+        Math.min(now.getTime() + REGISTRATION_CODE_TTL_MS, current.expiresAt.getTime()),
+      );
+
+      await tx.pendingRegistration.update({
+        where: { id: current.id },
+        data: {
+          otpHash,
+          codeExpiresAt,
+          sentAt: now,
+          ...(codeActive ? {} : { attempts: 0 }),
+        },
+      });
+
+      return {
+        status: "ROTATED",
+        registration: { id: current.id, email: current.email, name: current.name },
+        codeExpiresAt,
+      };
+    }, { maxWait: 10000, timeout: 15000 });
+  }
+
+  /**
+   * Finishes a sign-up whose code was just checked, in one transaction serialized per email:
+   * 1. Consumes the sign-up, only if it still holds the checked code and neither it nor the
+   *    code has expired (a concurrent rotation or completion makes this fail).
+   * 2. Creates the verified user, or upgrades a pre-existing unverified user row in place
+   *    (same id; its old password-reset codes are invalidated). A verified account that
+   *    appeared meanwhile wins: ACCOUNT_EXISTS.
+   * 3. Deletes every other sign-up for the email.
+   */
+  async completePendingRegistration(
+    id: string,
+    otpHash: string,
+  ): Promise<CompleteRegistrationResult> {
     try {
-      return await prisma.$transaction(async (tx) => {
+      return await prisma.$transaction(async (tx): Promise<CompleteRegistrationResult> => {
+        const registration = await tx.pendingRegistration.findUnique({
+          where: { id },
+          select: { email: true, passwordHash: true, name: true },
+        });
+        if (!registration) return { status: "CODE_UNAVAILABLE" };
+
+        await lockRegistrationEmail(tx, registration.email);
+        const now = new Date();
+
+        const consumed = await tx.pendingRegistration.deleteMany({
+          where: {
+            id,
+            otpHash,
+            codeExpiresAt: { gt: now },
+            expiresAt: { gt: now },
+          },
+        });
+        if (consumed.count !== 1) return { status: "CODE_UNAVAILABLE" };
+
+        // Every other sign-up for this email ends here, whichever way this one goes.
+        await tx.pendingRegistration.deleteMany({ where: { email: registration.email } });
+
+        const existing = await tx.user.findUnique({
+          where: { email: registration.email },
+          select: { id: true, isEmailVerified: true, name: true },
+        });
+        if (existing?.isEmailVerified) return { status: "ACCOUNT_EXISTS" };
+
+        if (existing) {
+          // Account created before sign-ups required verification: upgrade it in place.
+          const upgraded = await tx.user.updateMany({
+            where: { id: existing.id, isEmailVerified: false },
+            data: {
+              passwordHash: registration.passwordHash,
+              name: registration.name ?? existing.name,
+              isEmailVerified: true,
+              verifiedAt: now,
+              tokenVersion: { increment: 1 },
+            },
+          });
+          if (upgraded.count !== 1) return { status: "ACCOUNT_EXISTS" };
+
+          await tx.passwordReset.updateMany({
+            where: { userId: existing.id, consumedAt: null },
+            data: { consumedAt: now },
+          });
+
+          const user = await tx.user.findUniqueOrThrow({
+            where: { id: existing.id },
+            select: { id: true, email: true, name: true, tokenVersion: true },
+          });
+          return { status: "COMPLETED", user };
+        }
+
         const user = await tx.user.create({
           data: {
-            email: data.email,
-            passwordHash: data.passwordHash,
-            name: data.name,
-            isEmailVerified: false,
+            email: registration.email,
+            passwordHash: registration.passwordHash,
+            name: registration.name,
+            isEmailVerified: true,
+            verifiedAt: now,
           },
+          select: { id: true, email: true, name: true, tokenVersion: true },
         });
-
-        const verification = await tx.emailVerification.create({
-          data: {
-            userId: user.id,
-            otpHash: data.otpHash,
-            expiresAt: data.expiresAt,
-          },
-        });
-
-        return { user, verification };
-      });
+        return { status: "COMPLETED", user };
+      }, { maxWait: 10000, timeout: 15000 });
     } catch (error) {
-      // Concurrency guard: Catch database-level unique constraint race
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
-      ) {
-        throw new ConflictError("An account with this email already exists");
+      // Defensive: the email lock already serializes completions, but a unique-email race
+      // with any other writer still resolves to "account exists", never a 500.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        return { status: "ACCOUNT_EXISTS" };
       }
       throw error;
     }
   }
 
-  /**
-   * Issues a verification OTP for an existing unverified user without resetting
-   * an active attempt budget.
-   *
-   * Serialized per user (row lock on users) so concurrent requests cannot each
-   * create a fresh record with a full budget.
-   * - Active (unconsumed, unexpired) code with attempts exhausted: no new code until it
-   *   expires (LOCKED).
-   * - Active code emailed less than OTP_RESEND_COOLDOWN_MS ago: unchanged (COOLDOWN).
-   * - Active code otherwise: rotate its code, expiry and sentAt in place, preserving the
-   *   attempt count (ROTATED).
-   * - No active code: invalidate stale codes and create a fresh record (ISSUED).
-   */
-  async issueVerificationOtp(
-    userId: string,
-    data: {
-      otpHash: string;
-      expiresAt: Date;
-    },
-  ): Promise<OtpIssueResult> {
-    return prisma.$transaction(async (tx) => {
-      const now = new Date();
-
-      await tx.$queryRaw`SELECT id FROM "users" WHERE id = ${userId} FOR UPDATE`;
-
-      const active = await tx.emailVerification.findFirst({
-        where: { userId, consumedAt: null, expiresAt: { gt: now } },
-        orderBy: { createdAt: "desc" },
-        select: ACTIVE_OTP_REISSUE_SELECT,
-      });
-
-      if (active) {
-        const refused = classifyActiveOtpForReissue(active, now);
-        if (refused) return { status: refused };
-
-        const rotated = await tx.emailVerification.updateMany({
-          where: {
-            id: active.id,
-            consumedAt: null,
-            attempts: { lt: tx.emailVerification.fields.maxAttempts },
-          },
-          data: { otpHash: data.otpHash, expiresAt: data.expiresAt, sentAt: now },
-        });
-        return { status: rotated.count === 1 ? "ROTATED" : "LOCKED" };
-      }
-
-      await tx.emailVerification.updateMany({
-        where: { userId, consumedAt: null },
-        data: { consumedAt: now },
-      });
-
-      await tx.emailVerification.create({
-        data: {
-          userId,
-          otpHash: data.otpHash,
-          expiresAt: data.expiresAt,
-          // Same (application) clock as the cooldown comparison and expiresAt
-          sentAt: now,
-        },
-      });
-
-      return { status: "ISSUED" };
-    }, { maxWait: 10000, timeout: 15000 });
-  }
+  // ─── Sessions ──────────────────────────────────────────────────────────────
 
   /**
-   * Finds a user along with their latest unconsumed verification record.
-   */
-  async findUserWithLatestVerification(email: string) {
-    return prisma.user.findUnique({
-      where: { email },
-      include: {
-        verifications: {
-          where: { consumedAt: null },
-          orderBy: { createdAt: "desc" },
-          take: 1,
-        },
-      },
-    });
-  }
-
-  /**
-   * Atomically reserves one attempt on a verification OTP before the code is checked.
-   * A single conditional UPDATE (attempts < maxAttempts, unconsumed, unexpired) so
-   * concurrent submissions can never exceed maxAttempts in total.
-   */
-  async claimVerificationAttempt(
-    verificationId: string,
-  ): Promise<OtpAttemptClaimResult> {
-    const now = new Date();
-
-    const claimed = await prisma.emailVerification.updateMany({
-      where: {
-        id: verificationId,
-        consumedAt: null,
-        expiresAt: { gt: now },
-        attempts: { lt: prisma.emailVerification.fields.maxAttempts },
-      },
-      data: { attempts: { increment: 1 } },
-    });
-
-    if (claimed.count === 1) {
-      return { status: "CLAIMED" };
-    }
-
-    const record = await prisma.emailVerification.findUnique({
-      where: { id: verificationId },
-      select: OTP_STATE_SELECT,
-    });
-
-    return { status: classifyUnavailableOtp(record, now) };
-  }
-
-  /**
-   * Atomically consumes the OTP and verifies the user.
-   * Concurrency-safe: matches only an unconsumed, unexpired record whose code still
-   * equals the submitted one (guards against a concurrent rotation or consumption).
-   */
-  async consumeVerificationAndVerifyUser(
-    userId: string,
-    verificationId: string,
-    otpHash: string,
-  ) {
-    return prisma.$transaction(async (tx) => {
-      const now = new Date();
-
-      const verification = await tx.emailVerification.updateMany({
-        where: {
-          id: verificationId,
-          userId,
-          otpHash,
-          consumedAt: null,
-          expiresAt: { gt: now },
-        },
-        data: {
-          consumedAt: now,
-        },
-      });
-
-      if (verification.count !== 1) {
-        return false;
-      }
-
-      await tx.user.update({
-        where: { id: userId },
-        data: {
-          isEmailVerified: true,
-          verifiedAt: now,
-        },
-      });
-
-      return true;
-    });
-  }
-
-
-    /**
    * Creates a new user session with the hashed refresh token and client metadata.
    */
   async createSession(data: {
@@ -404,12 +517,13 @@ export class AuthRepository {
     });
   }
 
+  // ─── Password reset ────────────────────────────────────────────────────────
+
   /**
    * Issues a password reset OTP without resetting an active attempt budget.
-   * Same policy as issueVerificationOtp: serialized per user; refuse while the active
-   * code is exhausted (LOCKED) or was emailed too recently (COOLDOWN), otherwise rotate
-   * it in place (ROTATED); with no active code, invalidate stale codes and create a fresh
-   * record (ISSUED).
+   * Serialized per user; refuse while the active code is exhausted (LOCKED) or was emailed
+   * too recently (COOLDOWN), otherwise rotate it in place (ROTATED); with no active code,
+   * invalidate stale codes and create a fresh record (ISSUED).
    */
   async issuePasswordResetOtp(
     userId: string,
@@ -482,7 +596,8 @@ export class AuthRepository {
 
   /**
    * Atomically reserves one attempt on a password reset OTP before the code is checked.
-   * Same guarantees as claimVerificationAttempt.
+   * A single conditional UPDATE (attempts < maxAttempts, unconsumed, unexpired) so
+   * concurrent submissions can never exceed maxAttempts in total.
    */
   async claimPasswordResetAttempt(
     resetId: string,
@@ -632,11 +747,11 @@ export class AuthRepository {
   }
 
   /**
-   * Deletes email verification OTP records whose `expiresAt` is before `cutoff`, consumed or
-   * not. Expired records are never read by issuance, attempt, or consumption logic.
+   * Deletes sign-ups whose 24-hour window (`expiresAt`) ended before `cutoff`. Expired
+   * sign-ups are never accepted by verify, resend or the cooldown check.
    */
-  async deleteExpiredEmailVerifications(cutoff: Date): Promise<number> {
-    const result = await prisma.emailVerification.deleteMany({
+  async deleteExpiredPendingRegistrations(cutoff: Date): Promise<number> {
+    const result = await prisma.pendingRegistration.deleteMany({
       where: { expiresAt: { lt: cutoff } },
     });
     return result.count;

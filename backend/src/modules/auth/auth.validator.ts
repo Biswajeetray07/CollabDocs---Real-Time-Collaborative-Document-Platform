@@ -42,22 +42,22 @@ export const registerSchema = z.object({
 
 export type RegisterInput = z.infer<typeof registerSchema>;
 
+/**
+ * The token returned by POST /register: 32 random bytes, base64url without padding
+ * (always 43 characters). Not trimmed or case-folded: it must match exactly.
+ */
+const registrationTokenSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{43}$/, "Invalid registration token");
+
 export const resendVerificationSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .email("Please provide a valid email address"),
+  registrationToken: registrationTokenSchema,
 });
 
 export type ResendVerificationInput = z.infer<typeof resendVerificationSchema>;
 
 export const verifyEmailSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .email("Please provide a valid email address"),
+  registrationToken: registrationTokenSchema,
 
   otp: z
     .string()

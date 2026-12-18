@@ -111,7 +111,7 @@ describe("ActivityService.listActivity", () => {
       nextCursor: { createdAt: CREATED_AT, id: RECORD.id },
     });
 
-    const result = await activityService.listActivity(WORKSPACE_ID, USER_ID, { limit: 1 });
+    const result = await activityService.listActivity(WORKSPACE_ID, USER_ID, { limit: 1, cursor: undefined });
 
     expect(mockMembership.findMembership).toHaveBeenCalledWith(WORKSPACE_ID, USER_ID);
     expect(mockRepo.findPage).toHaveBeenCalledWith(WORKSPACE_ID, 1, null);
@@ -155,7 +155,7 @@ describe("ActivityService.listActivity", () => {
       nextCursor: null,
     });
 
-    const result = await activityService.listActivity(WORKSPACE_ID, USER_ID, { limit: 20 });
+    const result = await activityService.listActivity(WORKSPACE_ID, USER_ID, { limit: 20, cursor: undefined });
 
     expect(result.items[0].actor).toBeNull();
   });
@@ -164,7 +164,7 @@ describe("ActivityService.listActivity", () => {
     mockMembership.findMembership.mockResolvedValue(null);
 
     const error = await activityService
-      .listActivity(WORKSPACE_ID, USER_ID, { limit: 20 })
+      .listActivity(WORKSPACE_ID, USER_ID, { limit: 20, cursor: undefined })
       .catch((e) => e);
 
     expect(error).toBeInstanceOf(NotFoundError);

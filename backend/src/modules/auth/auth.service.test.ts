@@ -5,7 +5,7 @@ import { emailService } from "../../service/email/email.service.js";
 import { authSocketEmitter } from "./auth.socket-emitter.js";
 import { logger } from "../../lib/logger.js";
 import { env } from "../../config/env.js";
-import { ConflictError } from "../../errors/app.error.js";
+import { ConflictError, NotFoundError, TooManyRequestsError } from "../../errors/app.error.js";
 import {
   signAccessToken,
   signRefreshToken,
@@ -22,7 +22,7 @@ import { BadRequestError, UnauthorizedError } from "../../errors/app.error.js";
 import type {
   User,
   Session,
-  EmailVerification,
+  PendingRegistration,
   PasswordReset,
 } from "../../generated/prisma/client.js";
 
@@ -35,10 +35,11 @@ vi.mock("./auth.repository.js", () => ({
     rotateSession: vi.fn(),
     createSession: vi.fn(),
     findUserByEmail: vi.fn(),
-    issueVerificationOtp: vi.fn(),
-    findUserWithLatestVerification: vi.fn(),
-    claimVerificationAttempt: vi.fn(),
-    consumeVerificationAndVerifyUser: vi.fn(),
+    createPendingRegistration: vi.fn(),
+    findPendingRegistrationByTokenHash: vi.fn(),
+    claimPendingRegistrationAttempt: vi.fn(),
+    rotatePendingRegistrationCode: vi.fn(),
+    completePendingRegistration: vi.fn(),
     issuePasswordResetOtp: vi.fn(),
     findUserWithLatestPasswordReset: vi.fn(),
     claimPasswordResetAttempt: vi.fn(),
@@ -46,7 +47,6 @@ vi.mock("./auth.repository.js", () => ({
     updatePasswordAndRevokeSessions: vi.fn(),
     findUserPasswordHashById: vi.fn(),
     revokeSessionByTokenHash: vi.fn(),
-    createUserWithVerification: vi.fn(),
   },
 }));
 
@@ -74,8 +74,10 @@ const DAY = 24 * 60 * MINUTE;
 
 const USER_ID = "00000000-0000-4000-8000-000000000001";
 const SESSION_ID = "00000000-0000-4000-8000-000000000002";
-const VERIFICATION_ID = "00000000-0000-4000-8000-000000000003";
+const REGISTRATION_ID = "00000000-0000-4000-8000-000000000003";
 const RESET_ID = "00000000-0000-4000-8000-000000000004";
+/** A well-formed registration token (43 base64url characters). */
+const REGISTRATION_TOKEN = "r".repeat(43);
 const EMAIL = "user@example.com";
 const VALID_OTP = "123456";
 const WRONG_OTP = "654321";
@@ -116,22 +118,54 @@ function makeSession(
   };
 }
 
-function makeVerification(
-  overrides: Partial<EmailVerification> = {},
-): EmailVerification {
+function makePendingRegistration(
+  overrides: Partial<PendingRegistration> = {},
+): PendingRegistration {
   return {
-    id: VERIFICATION_ID,
-    userId: USER_ID,
+    id: REGISTRATION_ID,
+    email: EMAIL,
+    passwordHash: "$2b$10$pendinghashplaceholderpendinghashplaceholder",
+    name: "Test User",
+    tokenHash: hashToken(REGISTRATION_TOKEN),
     otpHash: hashOTP(VALID_OTP, "email-verification"),
-    expiresAt: new Date(NOW.getTime() + 5 * MINUTE),
+    codeExpiresAt: new Date(NOW.getTime() + 5 * MINUTE),
     attempts: 0,
     maxAttempts: 5,
-    consumedAt: null,
     sentAt: new Date(NOW.getTime() - 5 * MINUTE),
+    expiresAt: new Date(NOW.getTime() + 20 * 60 * MINUTE),
     createdAt: new Date(NOW.getTime() - 5 * MINUTE),
     updatedAt: new Date(NOW.getTime() - 5 * MINUTE),
     ...overrides,
   };
+}
+
+/** The repository's CREATED result for a new sign-up. */
+function arrangeCreatedRegistration(name: string | null = "Test User") {
+  mockRepo.findUserByEmail.mockResolvedValue(null);
+  mockRepo.createPendingRegistration.mockResolvedValue({
+    status: "CREATED",
+    registration: { id: REGISTRATION_ID, email: EMAIL, name },
+  });
+}
+
+/** The repository's ROTATED result for "resend code". */
+function arrangeRotatedCode(codeExpiresAt = new Date(NOW.getTime() + 10 * MINUTE)) {
+  mockRepo.rotatePendingRegistrationCode.mockResolvedValue({
+    status: "ROTATED",
+    registration: { id: REGISTRATION_ID, email: EMAIL, name: "Test User" },
+    codeExpiresAt,
+  });
+}
+
+/** A live sign-up whose code the claim accepts, completing into a new verified user. */
+function arrangeVerifiableRegistration(overrides: Partial<PendingRegistration> = {}) {
+  mockRepo.findPendingRegistrationByTokenHash.mockResolvedValue(makePendingRegistration(overrides));
+  mockRepo.claimPendingRegistrationAttempt.mockResolvedValue({ status: "CLAIMED" });
+  mockRepo.completePendingRegistration.mockResolvedValue({
+    status: "COMPLETED",
+    user: { id: USER_ID, email: EMAIL, name: "Test User", tokenVersion: 0 },
+  });
+  mockRepo.createSession.mockResolvedValue(makeSession("created"));
 }
 
 function makeReset(overrides: Partial<PasswordReset> = {}): PasswordReset {
@@ -148,13 +182,6 @@ function makeReset(overrides: Partial<PasswordReset> = {}): PasswordReset {
     updatedAt: new Date(NOW.getTime() - 5 * MINUTE),
     ...overrides,
   };
-}
-
-function userWithVerifications(
-  verifications: EmailVerification[],
-  userOverrides: Partial<User> = {},
-): User & { verifications: EmailVerification[] } {
-  return { ...makeUser({ isEmailVerified: false, verifiedAt: null, ...userOverrides }), verifications };
 }
 
 function userWithResets(
@@ -477,78 +504,177 @@ describe("AuthService.login — refresh token issuance", () => {
   });
 });
 
-// ─── OTP issuance (resendVerification / forgotPassword) ──────────────────────
+// ─── register (pending sign-up) ──────────────────────────────────────────────
 
-describe("AuthService.resendVerification", () => {
-  const GENERIC_PREFIX = "If an unverified account exists with this email";
+describe("AuthService.register — pending sign-up", () => {
+  const PASSWORD = "a-strong-password";
 
-  it("does nothing for an unknown email and returns the generic message", async () => {
-    mockRepo.findUserByEmail.mockResolvedValue(null);
+  it("stores a pending sign-up and returns the token with server-side countdowns", async () => {
+    arrangeCreatedRegistration();
 
-    const result = await service.resendVerification({ email: EMAIL });
+    const result = await service.register({ email: EMAIL, password: PASSWORD, name: "Test User" });
 
-    expect(result.message).toContain(GENERIC_PREFIX);
-    expect(mockRepo.issueVerificationOtp).not.toHaveBeenCalled();
-    expect(mockEmail.sendVerificationOTP).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      registrationToken: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+      email: EMAIL,
+      codeExpiresInSeconds: 600,
+      resendAvailableInSeconds: 60,
+    });
+
+    expect(mockRepo.createPendingRegistration).toHaveBeenCalledTimes(1);
+    const [persisted] = mockRepo.createPendingRegistration.mock.calls[0];
+    expect(persisted.email).toBe(EMAIL);
+    expect(persisted.name).toBe("Test User");
+    // Only hashes are stored: the token's SHA-256 and a bcrypt hash of the password
+    expect(persisted.tokenHash).toBe(hashToken(result.registrationToken));
+    expect(JSON.stringify(persisted)).not.toContain(result.registrationToken);
+    await expect(comparePassword(PASSWORD, persisted.passwordHash)).resolves.toBe(true);
   });
 
-  it("does nothing for an already-verified user and returns the generic message", async () => {
+  it("emails the exact code whose hash was stored, after the write", async () => {
+    arrangeCreatedRegistration();
+
+    await service.register({ email: EMAIL, password: PASSWORD });
+
+    expect(mockEmail.sendVerificationOTP).toHaveBeenCalledTimes(1);
+    const [to, name, sentOtp] = mockEmail.sendVerificationOTP.mock.calls[0];
+    expect(to).toBe(EMAIL);
+    expect(name).toBe("Test User");
+    expect(sentOtp).toMatch(/^\d{6}$/);
+    expect(mockRepo.createPendingRegistration.mock.calls[0][0].otpHash).toBe(
+      hashOTP(sentOtp, "email-verification"),
+    );
+    expect(mockRepo.createPendingRegistration.mock.invocationCallOrder[0]).toBeLessThan(
+      mockEmail.sendVerificationOTP.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("issues a different token for every sign-up", async () => {
+    arrangeCreatedRegistration();
+
+    const first = await service.register({ email: EMAIL, password: PASSWORD });
+    const second = await service.register({ email: EMAIL, password: PASSWORD });
+
+    expect(first.registrationToken).not.toBe(second.registrationToken);
+  });
+
+  it("addresses the email with a fallback name when none was given", async () => {
+    arrangeCreatedRegistration(null);
+
+    await service.register({ email: EMAIL, password: PASSWORD });
+
+    expect(mockEmail.sendVerificationOTP.mock.calls[0][1]).toBe("CollabDocs User");
+  });
+
+  it("rejects a verified account with 409 before any hashing or write", async () => {
     mockRepo.findUserByEmail.mockResolvedValue(makeUser({ isEmailVerified: true }));
 
-    const result = await service.resendVerification({ email: EMAIL });
+    const result = service.register({ email: EMAIL, password: PASSWORD });
 
-    expect(result.message).toContain(GENERIC_PREFIX);
-    expect(mockRepo.issueVerificationOtp).not.toHaveBeenCalled();
+    await expect(result).rejects.toBeInstanceOf(ConflictError);
+    await expect(result).rejects.toMatchObject({
+      statusCode: 409,
+      message: "An account with this email already exists",
+    });
+    expect(mockRepo.createPendingRegistration).not.toHaveBeenCalled();
     expect(mockEmail.sendVerificationOTP).not.toHaveBeenCalled();
   });
 
-  it.each(["ISSUED", "ROTATED"] as const)(
-    "emails the exact code whose hash was persisted when issuance is %s",
-    async (status) => {
-      mockRepo.findUserByEmail.mockResolvedValue(makeUser({ isEmailVerified: false }));
-      mockRepo.issueVerificationOtp.mockResolvedValue({ status });
+  it("rejects with 409 when the repository finds a verified account under the lock", async () => {
+    mockRepo.findUserByEmail.mockResolvedValue(null);
+    mockRepo.createPendingRegistration.mockResolvedValue({ status: "ACCOUNT_EXISTS" });
 
-      await service.resendVerification({ email: EMAIL });
-
-      expect(mockRepo.issueVerificationOtp).toHaveBeenCalledTimes(1);
-      const [userId, persisted] = mockRepo.issueVerificationOtp.mock.calls[0];
-      expect(userId).toBe(USER_ID);
-      expect(persisted.expiresAt).toEqual(new Date(NOW.getTime() + 10 * MINUTE));
-
-      expect(mockEmail.sendVerificationOTP).toHaveBeenCalledTimes(1);
-      const sentOtp = mockEmail.sendVerificationOTP.mock.calls[0][2];
-      expect(sentOtp).toMatch(/^\d{6}$/);
-      expect(persisted.otpHash).toBe(hashOTP(sentOtp, "email-verification"));
-    },
-  );
-
-  it("sends no email while the active code's attempts are exhausted, with an indistinguishable response", async () => {
-    mockRepo.findUserByEmail.mockResolvedValue(makeUser({ isEmailVerified: false }));
-    mockRepo.issueVerificationOtp.mockResolvedValue({ status: "ISSUED" });
-    const issuedResponse = await service.resendVerification({ email: EMAIL });
-
-    vi.clearAllMocks();
-    mockRepo.findUserByEmail.mockResolvedValue(makeUser({ isEmailVerified: false }));
-    mockRepo.issueVerificationOtp.mockResolvedValue({ status: "LOCKED" });
-    const lockedResponse = await service.resendVerification({ email: EMAIL });
-
+    await expect(service.register({ email: EMAIL, password: PASSWORD })).rejects.toBeInstanceOf(
+      ConflictError,
+    );
     expect(mockEmail.sendVerificationOTP).not.toHaveBeenCalled();
-    expect(lockedResponse).toEqual(issuedResponse);
   });
 
-  it("sends no email within the resend cooldown (SEC-01), with an indistinguishable response", async () => {
-    mockRepo.findUserByEmail.mockResolvedValue(makeUser({ isEmailVerified: false }));
-    mockRepo.issueVerificationOtp.mockResolvedValue({ status: "ISSUED" });
-    const issuedResponse = await service.resendVerification({ email: EMAIL });
+  it("does not block on an old unverified account: a new sign-up is started", async () => {
+    mockRepo.findUserByEmail.mockResolvedValue(makeUser({ isEmailVerified: false, verifiedAt: null }));
+    mockRepo.createPendingRegistration.mockResolvedValue({
+      status: "CREATED",
+      registration: { id: REGISTRATION_ID, email: EMAIL, name: null },
+    });
 
-    vi.clearAllMocks();
-    mockRepo.findUserByEmail.mockResolvedValue(makeUser({ isEmailVerified: false }));
-    mockRepo.issueVerificationOtp.mockResolvedValue({ status: "COOLDOWN" });
-    const cooldownResponse = await service.resendVerification({ email: EMAIL });
+    await expect(service.register({ email: EMAIL, password: PASSWORD })).resolves.toMatchObject({
+      email: EMAIL,
+    });
+    expect(mockEmail.sendVerificationOTP).toHaveBeenCalledTimes(1);
+  });
 
-    expect(mockRepo.issueVerificationOtp).toHaveBeenCalledTimes(1);
+  it("answers 429 with Retry-After while a code for this email was just sent, and sends nothing", async () => {
+    mockRepo.findUserByEmail.mockResolvedValue(null);
+    mockRepo.createPendingRegistration.mockResolvedValue({ status: "COOLDOWN", retryAfterMs: 41_500 });
+
+    const result = service.register({ email: EMAIL, password: PASSWORD });
+
+    await expect(result).rejects.toBeInstanceOf(TooManyRequestsError);
+    await expect(result).rejects.toMatchObject({ statusCode: 429, retryAfterSeconds: 42 });
     expect(mockEmail.sendVerificationOTP).not.toHaveBeenCalled();
-    expect(cooldownResponse).toEqual(issuedResponse);
+  });
+});
+
+// ─── resendVerification (new code for a pending sign-up) ─────────────────────
+
+describe("AuthService.resendVerification", () => {
+  const input = { registrationToken: REGISTRATION_TOKEN };
+
+  it("rotates the code of the sign-up behind the token's hash and emails that exact code", async () => {
+    arrangeRotatedCode();
+
+    const result = await service.resendVerification(input);
+
+    expect(result).toEqual({ codeExpiresInSeconds: 600, resendAvailableInSeconds: 60 });
+    expect(mockRepo.rotatePendingRegistrationCode).toHaveBeenCalledTimes(1);
+    const [tokenHash, otpHash] = mockRepo.rotatePendingRegistrationCode.mock.calls[0];
+    expect(tokenHash).toBe(hashToken(REGISTRATION_TOKEN));
+
+    expect(mockEmail.sendVerificationOTP).toHaveBeenCalledTimes(1);
+    const [to, , sentOtp] = mockEmail.sendVerificationOTP.mock.calls[0];
+    expect(to).toBe(EMAIL);
+    expect(otpHash).toBe(hashOTP(sentOtp, "email-verification"));
+  });
+
+  it("reports the real remaining time when the new code is capped by the sign-up's own expiry", async () => {
+    arrangeRotatedCode(new Date(NOW.getTime() + 3 * MINUTE + 200));
+
+    const result = await service.resendVerification(input);
+
+    expect(result.codeExpiresInSeconds).toBe(181);
+  });
+
+  it("answers 404 when there is no live sign-up behind the token, and sends nothing", async () => {
+    mockRepo.rotatePendingRegistrationCode.mockResolvedValue({ status: "NOT_FOUND" });
+
+    const result = service.resendVerification(input);
+
+    await expect(result).rejects.toBeInstanceOf(NotFoundError);
+    await expect(result).rejects.toMatchObject({
+      statusCode: 404,
+      message: expect.stringContaining("register again"),
+    });
+    expect(mockEmail.sendVerificationOTP).not.toHaveBeenCalled();
+  });
+
+  it("answers 429 until the locked code expires, and sends nothing", async () => {
+    mockRepo.rotatePendingRegistrationCode.mockResolvedValue({ status: "LOCKED", retryAfterMs: 4 * MINUTE });
+
+    const result = service.resendVerification(input);
+
+    await expect(result).rejects.toMatchObject({ statusCode: 429, retryAfterSeconds: 240 });
+    await expect(result).rejects.toMatchObject({ message: expect.stringContaining("Too many failed attempts") });
+    expect(mockEmail.sendVerificationOTP).not.toHaveBeenCalled();
+  });
+
+  it("answers 429 with Retry-After within the resend cooldown (SEC-01), and sends nothing", async () => {
+    mockRepo.rotatePendingRegistrationCode.mockResolvedValue({ status: "COOLDOWN", retryAfterMs: 30 * SECOND });
+
+    await expect(service.resendVerification(input)).rejects.toMatchObject({
+      statusCode: 429,
+      retryAfterSeconds: 30,
+    });
+    expect(mockEmail.sendVerificationOTP).not.toHaveBeenCalled();
   });
 });
 
@@ -615,140 +741,142 @@ describe("AuthService.forgotPassword", () => {
 
 // ─── verifyEmail ─────────────────────────────────────────────────────────────
 
-describe("AuthService.verifyEmail", () => {
-  const input = { email: EMAIL, otp: VALID_OTP };
-  const GENERIC = "Invalid or expired verification code";
+describe("AuthService.verifyEmail — completes the sign-up and signs in", () => {
+  const input = { registrationToken: REGISTRATION_TOKEN, otp: VALID_OTP };
+  const META = { userAgent: "agent", ipAddress: "10.0.0.4" };
 
-  it("rejects an unknown email with the generic message", async () => {
-    mockRepo.findUserWithLatestVerification.mockResolvedValue(null);
+  it("answers 404 for a token with no sign-up behind it, without claiming anything", async () => {
+    mockRepo.findPendingRegistrationByTokenHash.mockResolvedValue(null);
 
-    await expect(service.verifyEmail(input)).rejects.toMatchObject({
-      statusCode: 400,
-      message: GENERIC,
-    });
-    expect(mockRepo.findUserWithLatestVerification).toHaveBeenCalledWith(EMAIL);
-    expect(mockRepo.claimVerificationAttempt).not.toHaveBeenCalled();
-    expect(mockRepo.consumeVerificationAndVerifyUser).not.toHaveBeenCalled();
+    const result = service.verifyEmail(input);
+
+    await expect(result).rejects.toBeInstanceOf(NotFoundError);
+    await expect(result).rejects.toMatchObject({ statusCode: 404 });
+    expect(mockRepo.findPendingRegistrationByTokenHash).toHaveBeenCalledWith(hashToken(REGISTRATION_TOKEN));
+    expect(mockRepo.claimPendingRegistrationAttempt).not.toHaveBeenCalled();
+    expect(mockRepo.completePendingRegistration).not.toHaveBeenCalled();
   });
 
-  it("rejects an unverified user with no active code using the same generic message", async () => {
-    mockRepo.findUserWithLatestVerification.mockResolvedValue(userWithVerifications([]));
-
-    await expect(service.verifyEmail(input)).rejects.toMatchObject({
-      statusCode: 400,
-      message: GENERIC,
-    });
-    expect(mockRepo.claimVerificationAttempt).not.toHaveBeenCalled();
-    expect(mockRepo.consumeVerificationAndVerifyUser).not.toHaveBeenCalled();
-  });
-
-  it("returns success for an already-verified user without claiming or consuming anything", async () => {
-    mockRepo.findUserWithLatestVerification.mockResolvedValue(
-      userWithVerifications([makeVerification()], { isEmailVerified: true, verifiedAt: NOW }),
+  it("answers 404 for an expired sign-up (24-hour window over), without claiming anything", async () => {
+    mockRepo.findPendingRegistrationByTokenHash.mockResolvedValue(
+      makePendingRegistration({ expiresAt: NOW }),
     );
 
-    await expect(service.verifyEmail(input)).resolves.toEqual({
-      message: "Email is already verified. You can log in.",
-    });
-    expect(mockRepo.claimVerificationAttempt).not.toHaveBeenCalled();
-    expect(mockRepo.consumeVerificationAndVerifyUser).not.toHaveBeenCalled();
+    await expect(service.verifyEmail(input)).rejects.toMatchObject({ statusCode: 404 });
+    expect(mockRepo.claimPendingRegistrationAttempt).not.toHaveBeenCalled();
   });
 
-  it("claims an attempt on the code before rejecting an incorrect code", async () => {
-    mockRepo.findUserWithLatestVerification.mockResolvedValue(
-      userWithVerifications([makeVerification({ attempts: 2 })]),
-    );
-    mockRepo.claimVerificationAttempt.mockResolvedValue({ status: "CLAIMED" });
+  it("claims an attempt before rejecting an incorrect code", async () => {
+    arrangeVerifiableRegistration({ attempts: 2 });
 
-    await expect(service.verifyEmail({ email: EMAIL, otp: WRONG_OTP })).rejects.toMatchObject({
-      statusCode: 400,
-      message: "Invalid verification code",
-    });
-    expect(mockRepo.claimVerificationAttempt).toHaveBeenCalledTimes(1);
-    expect(mockRepo.claimVerificationAttempt).toHaveBeenCalledWith(VERIFICATION_ID);
-    expect(mockRepo.consumeVerificationAndVerifyUser).not.toHaveBeenCalled();
+    await expect(
+      service.verifyEmail({ registrationToken: REGISTRATION_TOKEN, otp: WRONG_OTP }),
+    ).rejects.toMatchObject({ statusCode: 400, message: "Invalid verification code" });
+    expect(mockRepo.claimPendingRegistrationAttempt).toHaveBeenCalledTimes(1);
+    expect(mockRepo.claimPendingRegistrationAttempt).toHaveBeenCalledWith(REGISTRATION_ID);
+    expect(mockRepo.completePendingRegistration).not.toHaveBeenCalled();
+    expect(mockRepo.createSession).not.toHaveBeenCalled();
   });
 
   it.each([
     ["EXHAUSTED", "Too many failed attempts"],
-    ["EXPIRED", "expired"],
-    ["CONSUMED", "already been used"],
-    ["NOT_FOUND", GENERIC],
+    ["EXPIRED", "expired. Please request a new one"],
   ] as const)(
-    "rejects even a correct code when the attempt claim reports %s",
+    "rejects even a correct code with 400 when the attempt claim reports %s",
     async (status, expectedMessage) => {
-      mockRepo.findUserWithLatestVerification.mockResolvedValue(
-        userWithVerifications([makeVerification()]),
-      );
-      mockRepo.claimVerificationAttempt.mockResolvedValue({ status });
+      arrangeVerifiableRegistration();
+      mockRepo.claimPendingRegistrationAttempt.mockResolvedValue({ status });
 
       await expect(service.verifyEmail(input)).rejects.toMatchObject({
         statusCode: 400,
         message: expect.stringContaining(expectedMessage),
       });
-      expect(mockRepo.consumeVerificationAndVerifyUser).not.toHaveBeenCalled();
+      expect(mockRepo.completePendingRegistration).not.toHaveBeenCalled();
     },
   );
 
+  it("answers 404 when the sign-up expired or vanished between lookup and claim", async () => {
+    arrangeVerifiableRegistration();
+    mockRepo.claimPendingRegistrationAttempt.mockResolvedValue({ status: "NOT_FOUND" });
+
+    await expect(service.verifyEmail(input)).rejects.toMatchObject({ statusCode: 404 });
+    expect(mockRepo.completePendingRegistration).not.toHaveBeenCalled();
+  });
+
   it("treats the atomic claim as authoritative over a stale in-memory attempt count", async () => {
     // Snapshot says 0 attempts used, but concurrent requests exhausted the budget.
-    mockRepo.findUserWithLatestVerification.mockResolvedValue(
-      userWithVerifications([makeVerification({ attempts: 0 })]),
-    );
-    mockRepo.claimVerificationAttempt.mockResolvedValue({ status: "EXHAUSTED" });
+    arrangeVerifiableRegistration({ attempts: 0 });
+    mockRepo.claimPendingRegistrationAttempt.mockResolvedValue({ status: "EXHAUSTED" });
 
     await expect(service.verifyEmail(input)).rejects.toMatchObject({
       message: expect.stringContaining("Too many failed attempts"),
     });
-    expect(mockRepo.consumeVerificationAndVerifyUser).not.toHaveBeenCalled();
+    expect(mockRepo.completePendingRegistration).not.toHaveBeenCalled();
   });
 
-  it("accepts the correct code when the claim succeeds on the last remaining attempt", async () => {
-    mockRepo.findUserWithLatestVerification.mockResolvedValue(
-      userWithVerifications([makeVerification({ attempts: 4, maxAttempts: 5 })]),
-    );
-    mockRepo.claimVerificationAttempt.mockResolvedValue({ status: "CLAIMED" });
-    mockRepo.consumeVerificationAndVerifyUser.mockResolvedValue(true);
+  it("claims first, completes with the stored code hash, then signs the new user in", async () => {
+    arrangeVerifiableRegistration({ attempts: 4, maxAttempts: 5 });
 
-    await expect(service.verifyEmail(input)).resolves.toEqual({
-      message: "Email verified successfully. You can now log in.",
-    });
-  });
+    const result = await service.verifyEmail(input, META);
 
-  it("claims first, then consumes the code bound to the submitted hash and verifies the user", async () => {
-    mockRepo.findUserWithLatestVerification.mockResolvedValue(
-      userWithVerifications([makeVerification()]),
-    );
-    mockRepo.claimVerificationAttempt.mockResolvedValue({ status: "CLAIMED" });
-    mockRepo.consumeVerificationAndVerifyUser.mockResolvedValue(true);
-
-    await expect(service.verifyEmail(input)).resolves.toEqual({
-      message: "Email verified successfully. You can now log in.",
-    });
-    expect(mockRepo.consumeVerificationAndVerifyUser).toHaveBeenCalledTimes(1);
-    expect(mockRepo.consumeVerificationAndVerifyUser).toHaveBeenCalledWith(
-      USER_ID,
-      VERIFICATION_ID,
+    expect(mockRepo.completePendingRegistration).toHaveBeenCalledTimes(1);
+    expect(mockRepo.completePendingRegistration).toHaveBeenCalledWith(
+      REGISTRATION_ID,
       hashOTP(VALID_OTP, "email-verification"),
     );
-    expect(mockRepo.claimVerificationAttempt.mock.invocationCallOrder[0]).toBeLessThan(
-      mockRepo.consumeVerificationAndVerifyUser.mock.invocationCallOrder[0],
+    expect(mockRepo.claimPendingRegistrationAttempt.mock.invocationCallOrder[0]).toBeLessThan(
+      mockRepo.completePendingRegistration.mock.invocationCallOrder[0],
     );
+
+    // Same result as login: tokens for the new user, and one persisted session
+    expect(result.user).toEqual({ id: USER_ID, email: EMAIL, name: "Test User" });
+    expect(verifyAccessToken(result.accessToken).userId).toBe(USER_ID);
+    expect(verifyRefreshToken(result.refreshToken)).toEqual({ userId: USER_ID });
+    expect(result.refreshTokenExpiresAt).toEqual(new Date(NOW.getTime() + 7 * DAY));
+
+    expect(mockRepo.createSession).toHaveBeenCalledTimes(1);
+    expect(mockRepo.createSession.mock.calls[0][0]).toEqual({
+      userId: USER_ID,
+      tokenHash: hashToken(result.refreshToken),
+      userAgent: META.userAgent,
+      ipAddress: META.ipAddress,
+      expiresAt: result.refreshTokenExpiresAt,
+    });
     expect(mockEmail.sendVerificationOTP).not.toHaveBeenCalled();
   });
 
-  it("rejects when the code was consumed or rotated concurrently (consume returns false)", async () => {
-    mockRepo.findUserWithLatestVerification.mockResolvedValue(
-      userWithVerifications([makeVerification()]),
-    );
-    mockRepo.claimVerificationAttempt.mockResolvedValue({ status: "CLAIMED" });
-    mockRepo.consumeVerificationAndVerifyUser.mockResolvedValue(false);
+  it("signs the access token with the completed user's tokenVersion (upgraded legacy account)", async () => {
+    arrangeVerifiableRegistration();
+    mockRepo.completePendingRegistration.mockResolvedValue({
+      status: "COMPLETED",
+      user: { id: USER_ID, email: EMAIL, name: "Test User", tokenVersion: 3 },
+    });
+
+    const result = await service.verifyEmail(input);
+
+    expect(verifyAccessToken(result.accessToken).tv).toBe(3);
+  });
+
+  it("rejects with 400 when the code was rotated or the sign-up completed concurrently", async () => {
+    arrangeVerifiableRegistration();
+    mockRepo.completePendingRegistration.mockResolvedValue({ status: "CODE_UNAVAILABLE" });
 
     const result = service.verifyEmail(input);
     await expect(result).rejects.toBeInstanceOf(BadRequestError);
     await expect(result).rejects.toMatchObject({
       message: expect.stringContaining("already been used"),
     });
+    expect(mockRepo.createSession).not.toHaveBeenCalled();
+  });
+
+  it("rejects with 409 when another sign-up for the email created the account first", async () => {
+    arrangeVerifiableRegistration();
+    mockRepo.completePendingRegistration.mockResolvedValue({ status: "ACCOUNT_EXISTS" });
+
+    const result = service.verifyEmail(input);
+    await expect(result).rejects.toBeInstanceOf(ConflictError);
+    await expect(result).rejects.toMatchObject({ statusCode: 409 });
+    expect(mockRepo.createSession).not.toHaveBeenCalled();
   });
 });
 
@@ -1097,106 +1225,79 @@ describe("AuthService — best-effort email delivery (REL-01)", () => {
     errorLog.mockRestore();
   });
 
-  function arrangeNewRegistration() {
-    mockRepo.findUserByEmail.mockResolvedValue(null);
-    mockRepo.createUserWithVerification.mockResolvedValue({
-      user: makeUser({ isEmailVerified: false, verifiedAt: null }),
-      verification: makeVerification(),
-    });
-  }
-
   describe("register", () => {
-    it("returns 201 USER_CREATED even when the verification email is rejected", async () => {
-      arrangeNewRegistration();
+    it("returns the registration token even when the verification email is rejected", async () => {
+      arrangeCreatedRegistration();
       mockEmail.sendVerificationOTP.mockRejectedValueOnce(smtpError("000000"));
 
       await expect(service.register({ email: EMAIL, password: PASSWORD })).resolves.toMatchObject({
-        status: "USER_CREATED",
+        registrationToken: expect.any(String),
         email: EMAIL,
       });
-      expect(mockRepo.createUserWithVerification).toHaveBeenCalledTimes(1);
+      expect(mockRepo.createPendingRegistration).toHaveBeenCalledTimes(1);
       await vi.waitFor(() => expect(errorLog).toHaveBeenCalledTimes(1));
     });
 
     it("does not wait for a send that never settles", async () => {
-      arrangeNewRegistration();
+      arrangeCreatedRegistration();
       mockEmail.sendVerificationOTP.mockReturnValueOnce(new Promise<void>(() => {}));
 
       await expect(service.register({ email: EMAIL, password: PASSWORD })).resolves.toMatchObject({
-        status: "USER_CREATED",
+        email: EMAIL,
       });
       expect(mockEmail.sendVerificationOTP).toHaveBeenCalledTimes(1);
     });
 
-    it("starts the email only after the user + code transaction succeeded", async () => {
-      arrangeNewRegistration();
-
-      await service.register({ email: EMAIL, password: PASSWORD });
-
-      expect(mockRepo.createUserWithVerification.mock.invocationCallOrder[0]).toBeLessThan(
-        mockEmail.sendVerificationOTP.mock.invocationCallOrder[0],
-      );
-      const persisted = mockRepo.createUserWithVerification.mock.calls[0][0];
-      const sentOtp = mockEmail.sendVerificationOTP.mock.calls[0][2];
-      expect(persisted.otpHash).toBe(hashOTP(sentOtp, "email-verification"));
-    });
-
     it("propagates a database failure and sends no email", async () => {
       mockRepo.findUserByEmail.mockResolvedValue(null);
-      mockRepo.createUserWithVerification.mockRejectedValue(new Error("db down"));
+      mockRepo.createPendingRegistration.mockRejectedValue(new Error("db down"));
 
       await expect(service.register({ email: EMAIL, password: PASSWORD })).rejects.toThrow("db down");
       expect(mockEmail.sendVerificationOTP).not.toHaveBeenCalled();
     });
 
-    it("keeps 200 VERIFICATION_REQUIRED (no email) and 409 for existing accounts", async () => {
-      mockRepo.findUserByEmail.mockResolvedValue(makeUser({ isEmailVerified: false }));
-      await expect(service.register({ email: EMAIL, password: PASSWORD })).resolves.toMatchObject({
-        status: "VERIFICATION_REQUIRED",
-      });
+    it("logs a failed send against the sign-up id: there is no user yet", async () => {
+      arrangeCreatedRegistration();
+      mockEmail.sendVerificationOTP.mockRejectedValueOnce(smtpError("555555"));
 
-      mockRepo.findUserByEmail.mockResolvedValue(makeUser({ isEmailVerified: true }));
-      await expect(service.register({ email: EMAIL, password: PASSWORD })).rejects.toBeInstanceOf(
-        ConflictError,
-      );
-      expect(mockEmail.sendVerificationOTP).not.toHaveBeenCalled();
+      await service.register({ email: EMAIL, password: PASSWORD });
+      await vi.waitFor(() => expect(errorLog).toHaveBeenCalledTimes(1));
+
+      const [fields] = errorLog.mock.calls[0] as [Record<string, unknown>, string];
+      expect(fields).toEqual({
+        operation: "VERIFICATION_OTP",
+        registrationId: REGISTRATION_ID,
+        error: { name: "Error", code: "EENVELOPE", responseCode: 550, command: "RCPT TO" },
+      });
+      expect(JSON.stringify(errorLog.mock.calls)).not.toContain(EMAIL);
     });
   });
 
   describe("resendVerification", () => {
-    beforeEach(() => {
-      mockRepo.findUserByEmail.mockResolvedValue(makeUser({ isEmailVerified: false }));
-    });
+    const input = { registrationToken: REGISTRATION_TOKEN };
 
-    it("returns the normal generic response when delivery is rejected", async () => {
-      mockRepo.issueVerificationOtp.mockResolvedValue({ status: "ROTATED" });
+    it("returns the new countdowns when delivery is rejected", async () => {
+      arrangeRotatedCode();
       mockEmail.sendVerificationOTP.mockRejectedValueOnce(smtpError("111111"));
 
-      await expect(service.resendVerification({ email: EMAIL })).resolves.toEqual({
-        message: "If an unverified account exists with this email, we'll send a new verification code.",
+      await expect(service.resendVerification(input)).resolves.toEqual({
+        codeExpiresInSeconds: 600,
+        resendAvailableInSeconds: 60,
       });
       await vi.waitFor(() => expect(errorLog).toHaveBeenCalledTimes(1));
     });
 
     it("does not wait for a send that never settles", async () => {
-      mockRepo.issueVerificationOtp.mockResolvedValue({ status: "ISSUED" });
+      arrangeRotatedCode();
       mockEmail.sendVerificationOTP.mockReturnValueOnce(new Promise<void>(() => {}));
 
-      await expect(service.resendVerification({ email: EMAIL })).resolves.toBeDefined();
+      await expect(service.resendVerification(input)).resolves.toBeDefined();
     });
 
-    it("propagates an issuance database failure and sends no email", async () => {
-      mockRepo.issueVerificationOtp.mockRejectedValue(new Error("lock timeout"));
+    it("propagates a rotation database failure and sends no email", async () => {
+      mockRepo.rotatePendingRegistrationCode.mockRejectedValue(new Error("lock timeout"));
 
-      await expect(service.resendVerification({ email: EMAIL })).rejects.toThrow("lock timeout");
-      expect(mockEmail.sendVerificationOTP).not.toHaveBeenCalled();
-    });
-
-    it("sends nothing while locked", async () => {
-      mockRepo.issueVerificationOtp.mockResolvedValue({ status: "LOCKED" });
-
-      await service.resendVerification({ email: EMAIL });
-
+      await expect(service.resendVerification(input)).rejects.toThrow("lock timeout");
       expect(mockEmail.sendVerificationOTP).not.toHaveBeenCalled();
     });
   });
@@ -1283,13 +1384,14 @@ describe("AuthService — best-effort email delivery (REL-01)", () => {
     });
 
     it("also contains a send function that throws synchronously", async () => {
-      mockRepo.findUserByEmail.mockResolvedValue(makeUser({ isEmailVerified: false }));
-      mockRepo.issueVerificationOtp.mockResolvedValue({ status: "ISSUED" });
+      arrangeRotatedCode();
       mockEmail.sendVerificationOTP.mockImplementationOnce(() => {
         throw smtpError("444444");
       });
 
-      await expect(service.resendVerification({ email: EMAIL })).resolves.toBeDefined();
+      await expect(
+        service.resendVerification({ registrationToken: REGISTRATION_TOKEN }),
+      ).resolves.toBeDefined();
       expect(errorLog).toHaveBeenCalledTimes(1);
     });
   });
@@ -1362,7 +1464,7 @@ describe("AuthService — bcrypt 72-byte limit (SEC-05)", () => {
     await expect(
       service.register({ email: EMAIL, password: TOO_LONG_NEW_PASSWORD }),
     ).rejects.toBeInstanceOf(PasswordHashInputError);
-    expect(mockRepo.createUserWithVerification).not.toHaveBeenCalled();
+    expect(mockRepo.createPendingRegistration).not.toHaveBeenCalled();
   });
 });
 
@@ -1456,14 +1558,14 @@ describe("AuthService.login — equal bcrypt work for unknown emails (SEC-06)", 
     });
   });
 
-  it("an unverified account with the correct password keeps its existing 403", async () => {
+  it("a legacy unverified account with the correct password gets a 403 telling it to register again", async () => {
     mockRepo.findUserByEmail.mockResolvedValue(
       makeUser({ passwordHash: storedHash, isEmailVerified: false, verifiedAt: null }),
     );
 
     await expect(service.login({ email: EMAIL, password: PASSWORD })).rejects.toMatchObject({
       statusCode: 403,
-      message: "Please verify your email address before logging in.",
+      message: "Please finish signing up: register again with this email to get a new verification code.",
     });
     expect(mockRepo.createSession).not.toHaveBeenCalled();
   });
@@ -1477,30 +1579,25 @@ describe("AuthService — HMAC-SHA-256 OTP hashes (SEC-10)", () => {
 
   describe("issuance persists HMAC hashes, never the legacy format", () => {
     it("register", async () => {
-      mockRepo.findUserByEmail.mockResolvedValue(null);
-      mockRepo.createUserWithVerification.mockResolvedValue({
-        user: makeUser({ isEmailVerified: false, verifiedAt: null }),
-        verification: makeVerification(),
-      });
+      arrangeCreatedRegistration();
 
       await service.register({ email: EMAIL, password: "a-strong-password" });
 
-      const persisted = mockRepo.createUserWithVerification.mock.calls[0]![0];
+      const persisted = mockRepo.createPendingRegistration.mock.calls[0]![0];
       const sentOtp = mockEmail.sendVerificationOTP.mock.calls[0]![2];
       expect(persisted.otpHash).toBe(hashOTP(sentOtp, "email-verification"));
       expect(persisted.otpHash).not.toBe(legacyHash(sentOtp));
     });
 
     it("resend verification", async () => {
-      mockRepo.findUserByEmail.mockResolvedValue(makeUser({ isEmailVerified: false }));
-      mockRepo.issueVerificationOtp.mockResolvedValue({ status: "ISSUED" });
+      arrangeRotatedCode();
 
-      await service.resendVerification({ email: EMAIL });
+      await service.resendVerification({ registrationToken: REGISTRATION_TOKEN });
 
-      const [, persisted] = mockRepo.issueVerificationOtp.mock.calls[0]!;
+      const [, otpHash] = mockRepo.rotatePendingRegistrationCode.mock.calls[0]!;
       const sentOtp = mockEmail.sendVerificationOTP.mock.calls[0]![2];
-      expect(persisted.otpHash).toBe(hashOTP(sentOtp, "email-verification"));
-      expect(persisted.otpHash).not.toBe(legacyHash(sentOtp));
+      expect(otpHash).toBe(hashOTP(sentOtp, "email-verification"));
+      expect(otpHash).not.toBe(legacyHash(sentOtp));
     });
 
     it("forgot password", async () => {
@@ -1517,75 +1614,36 @@ describe("AuthService — HMAC-SHA-256 OTP hashes (SEC-10)", () => {
   });
 
   describe("verifyEmail", () => {
-    const input = { email: EMAIL, otp: VALID_OTP };
+    const input = { registrationToken: REGISTRATION_TOKEN, otp: VALID_OTP };
 
-    it("verifies an HMAC record and consumes it with the stored hash", async () => {
+    it("verifies an HMAC record and completes it with the stored hash", async () => {
       const stored = hashOTP(VALID_OTP, "email-verification");
-      mockRepo.findUserWithLatestVerification.mockResolvedValue(
-        userWithVerifications([makeVerification({ otpHash: stored })]),
-      );
-      mockRepo.claimVerificationAttempt.mockResolvedValue({ status: "CLAIMED" });
-      mockRepo.consumeVerificationAndVerifyUser.mockResolvedValue(true);
+      arrangeVerifiableRegistration({ otpHash: stored });
 
-      await expect(service.verifyEmail(input)).resolves.toEqual({
-        message: "Email verified successfully. You can now log in.",
+      await expect(service.verifyEmail(input)).resolves.toMatchObject({
+        user: { id: USER_ID },
       });
-      expect(mockRepo.consumeVerificationAndVerifyUser).toHaveBeenCalledWith(
-        USER_ID,
-        VERIFICATION_ID,
-        stored,
-      );
+      expect(mockRepo.completePendingRegistration).toHaveBeenCalledWith(REGISTRATION_ID, stored);
     });
 
     it("rejects a code hashed for the password-reset purpose, after claiming one attempt", async () => {
-      mockRepo.findUserWithLatestVerification.mockResolvedValue(
-        userWithVerifications([makeVerification({ otpHash: hashOTP(VALID_OTP, "password-reset") })]),
-      );
-      mockRepo.claimVerificationAttempt.mockResolvedValue({ status: "CLAIMED" });
+      arrangeVerifiableRegistration({ otpHash: hashOTP(VALID_OTP, "password-reset") });
 
       await expect(service.verifyEmail(input)).rejects.toMatchObject({
         message: "Invalid verification code",
       });
-      expect(mockRepo.claimVerificationAttempt).toHaveBeenCalledTimes(1);
-      expect(mockRepo.consumeVerificationAndVerifyUser).not.toHaveBeenCalled();
+      expect(mockRepo.claimPendingRegistrationAttempt).toHaveBeenCalledTimes(1);
+      expect(mockRepo.completePendingRegistration).not.toHaveBeenCalled();
     });
 
-    it("rejects a legacy SHA-256 record even for the correct code, after claiming one attempt", async () => {
-      mockRepo.findUserWithLatestVerification.mockResolvedValue(
-        userWithVerifications([makeVerification({ otpHash: legacyHash(VALID_OTP) })]),
-      );
-      mockRepo.claimVerificationAttempt.mockResolvedValue({ status: "CLAIMED" });
+    it("rejects an unkeyed SHA-256 hash even for the correct code, after claiming one attempt", async () => {
+      arrangeVerifiableRegistration({ otpHash: legacyHash(VALID_OTP) });
 
       await expect(service.verifyEmail(input)).rejects.toMatchObject({
         message: "Invalid verification code",
       });
-      expect(mockRepo.claimVerificationAttempt).toHaveBeenCalledTimes(1);
-      expect(mockRepo.consumeVerificationAndVerifyUser).not.toHaveBeenCalled();
-    });
-
-    it("a wrong code against a legacy record uses up exactly one attempt", async () => {
-      mockRepo.findUserWithLatestVerification.mockResolvedValue(
-        userWithVerifications([makeVerification({ otpHash: legacyHash(VALID_OTP) })]),
-      );
-      mockRepo.claimVerificationAttempt.mockResolvedValue({ status: "CLAIMED" });
-
-      await expect(service.verifyEmail({ email: EMAIL, otp: WRONG_OTP })).rejects.toMatchObject({
-        message: "Invalid verification code",
-      });
-      expect(mockRepo.claimVerificationAttempt).toHaveBeenCalledTimes(1);
-      expect(mockRepo.consumeVerificationAndVerifyUser).not.toHaveBeenCalled();
-    });
-
-    it("rejects when the code was rotated concurrently (consumption matches no row)", async () => {
-      mockRepo.findUserWithLatestVerification.mockResolvedValue(
-        userWithVerifications([makeVerification()]),
-      );
-      mockRepo.claimVerificationAttempt.mockResolvedValue({ status: "CLAIMED" });
-      mockRepo.consumeVerificationAndVerifyUser.mockResolvedValue(false);
-
-      await expect(service.verifyEmail(input)).rejects.toMatchObject({
-        message: expect.stringContaining("already been used"),
-      });
+      expect(mockRepo.claimPendingRegistrationAttempt).toHaveBeenCalledTimes(1);
+      expect(mockRepo.completePendingRegistration).not.toHaveBeenCalled();
     });
   });
 

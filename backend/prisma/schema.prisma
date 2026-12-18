@@ -15,6 +15,8 @@ model User {
   email           String          @unique
   passwordHash    String
   name            String?
+  // Accounts are created only after their email is verified (see PendingRegistration), so
+  // this is true for every new user. False only on accounts created before that change.
   isEmailVerified Boolean         @default(false)
   verifiedAt      DateTime?
   // Incremented on every "revoke all sessions" event; access tokens carrying an older `tv` are rejected.
@@ -23,7 +25,6 @@ model User {
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
 
-  verifications           EmailVerification[]
   sessions                Session[]
   workspaceMemberships    WorkspaceMembership[]
   folders                 Folder[]
@@ -46,24 +47,32 @@ model User {
   @@map("users")
 }
 
-model EmailVerification {
-  id          String    @id @default(uuid())
-  userId      String
-  otpHash     String
-  expiresAt   DateTime
-  attempts    Int       @default(0)
-  maxAttempts Int       @default(5)
-  consumedAt  DateTime?
-  // SEC-01: when the current code was last emailed (set on issue and on every rotation);
-  // drives the resend cooldown. Not updatedAt, which also changes on every wrong guess.
-  sentAt      DateTime  @default(now())
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+// A sign-up waiting for its email code. The user account is created only when the code is
+// verified, so `users` never holds unverified accounts. Each row belongs to the browser that
+// registered: it holds a random registration token (only its hash is stored here), and the
+// code is accepted only together with that token. One email can have several rows (several
+// browsers); completing one deletes them all.
+model PendingRegistration {
+  id            String   @id @default(uuid())
+  email         String
+  passwordHash  String
+  name          String?
+  tokenHash     String   @unique
+  otpHash       String
+  // The current code: valid 10 minutes, replaced by "resend".
+  codeExpiresAt DateTime
+  attempts      Int      @default(0)
+  maxAttempts   Int      @default(5)
+  // When the current code was last emailed; drives the resend cooldown (SEC-01).
+  sentAt        DateTime @default(now())
+  // End of the whole sign-up (24 hours); expired rows are deleted by the retention job.
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@map("email_verifications")
+  @@index([email])
+  @@index([expiresAt])
+  @@map("pending_registrations")
 }
 
 model Session {

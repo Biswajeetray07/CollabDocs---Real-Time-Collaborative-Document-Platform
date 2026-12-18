@@ -66,6 +66,15 @@ export function clientIp(req: Request): string {
  * same trimmed, lower-cased address the service sees.
  */
 export function validatedEmail(res: Response): string | null {
-  const body = res.locals.body as { email?: unknown } | undefined;
-  return typeof body?.email === "string" ? body.email : null;
+  return validatedBodyField(res, "email");
+}
+
+/**
+ * A string field of the validated body (see validatedEmail), or null when it is missing.
+ * Use after validate(), so the key is built from the value the service sees.
+ */
+export function validatedBodyField(res: Response, field: string): string | null {
+  const body = res.locals.body as Record<string, unknown> | undefined;
+  const value = body?.[field];
+  return typeof value === "string" ? value : null;
 }

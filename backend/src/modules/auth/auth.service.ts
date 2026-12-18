@@ -1,15 +1,22 @@
+import { randomBytes } from "node:crypto";
 import { authRepository, type OtpIssueResult, type OtpUnavailableReason } from "./auth.repository.js";
+import { OTP_RESEND_COOLDOWN_MS, REGISTRATION_CODE_TTL_MS } from "./auth.constants.js";
 import { emailService } from "../../service/email/email.service.js";
-import { ConflictError, BadRequestError, UnauthorizedError, ForbiddenError, NotFoundError} from "../../errors/app.error.js";
+import { ConflictError, BadRequestError, UnauthorizedError, ForbiddenError, NotFoundError, TooManyRequestsError} from "../../errors/app.error.js";
 import { hashPassword, comparePassword, comparePasswordForMissingUser } from "../../lib/password.js";
 import { generateOTP, hashOTP, otpMatches } from "../../lib/otp.js";
 import { signAccessToken, signRefreshToken, verifyRefreshToken, hashToken, getTokenExpiresAt,} from "../../lib/jwt.js";
 import type { RegisterInput, ResendVerificationInput, VerifyEmailInput, LoginInput, ForgotPasswordInput, ResetPasswordInput, ChangePasswordInput,} from "./auth.validator.js";
-import { toRegisterResponseDTO, toAuthMessageDTO, toLoginResult, toRefreshSessionResult, type RegisterResponseDTO, type AuthMessageDTO, type LoginResult, type RefreshSessionResult,} from "./auth.dto.js";
+import { toRegisterResponseDTO, toResendVerificationResponseDTO, toAuthMessageDTO, toLoginResult, toRefreshSessionResult, type RegisterResponseDTO, type ResendVerificationResponseDTO, type AuthMessageDTO, type LoginResult, type RefreshSessionResult,} from "./auth.dto.js";
 import { authSocketEmitter, type SessionRevocationReason } from "./auth.socket-emitter.js";
 import { logger } from "../../lib/logger.js";
 
 type EmailOperation = "VERIFICATION_OTP" | "PASSWORD_RESET_OTP";
+
+/** Who an email was for, in logs: an account, or a sign-up that has no account yet. */
+type EmailLogSubject = { userId: string } | { registrationId: string };
+
+type SessionMeta = { userAgent?: string | null; ipAddress?: string | null };
 
 /**
  * Starts a post-commit email send WITHOUT awaiting it (best effort): the committed
@@ -20,7 +27,7 @@ type EmailOperation = "VERIFICATION_OTP" | "PASSWORD_RESET_OTP";
  */
 function sendEmailInBackground(
   operation: EmailOperation,
-  userId: string,
+  subject: EmailLogSubject,
   send: () => Promise<void>,
 ): void {
   const logFailure = (err: unknown) => {
@@ -28,7 +35,7 @@ function sendEmailInBackground(
     logger.error(
       {
         operation,
-        userId,
+        ...subject,
         error: { name: e.name, code: e.code, responseCode: e.responseCode, command: e.command },
       },
       "Email delivery failed after a committed operation",
@@ -87,156 +94,176 @@ const OTP_UNAVAILABLE_MESSAGES: Record<OtpUnavailableReason, string> = {
   EXPIRED: "Verification code has expired. Please request a new one.",
 };
 
+/** 404 for a registration token with no live sign-up behind it (unknown, expired, or finished). */
+export const SIGN_UP_EXPIRED_MESSAGE =
+  "This sign-up has expired or was already completed. Please register again.";
+
+export const ACCOUNT_EXISTS_MESSAGE = "An account with this email already exists";
+
+/** 403 on login for an account created before sign-ups required a verified email. */
+export const UNVERIFIED_LOGIN_MESSAGE =
+  "Please finish signing up: register again with this email to get a new verification code.";
+
+/** Whole seconds until `at` (never negative), for client countdowns. */
+function secondsUntil(at: Date): number {
+  return Math.max(0, Math.ceil((at.getTime() - Date.now()) / 1000));
+}
+
+const RESEND_COOLDOWN_SECONDS = OTP_RESEND_COOLDOWN_MS / 1000;
+
 export class AuthService {
   /**
-   * User Registration Workflow
-   * - No existing user: creates unverified user + initial verification record atomically, sends OTP email.
-   * - Existing verified user: throws ConflictError (409).
-   * - Existing unverified user: returns VERIFICATION_REQUIRED informing the client to verify or request a new code.
-   *   (Does NOT generate OTP, replace verification record, or send an email).
+   * Registration: starts a PENDING sign-up. No account exists until the emailed code is
+   * verified, so an abandoned or refreshed sign-up never blocks the email address.
+   * - A verified account already uses the email: 409.
+   * - A code went to this email less than a minute ago (any sign-up for it): 429 + Retry-After.
+   * - Otherwise stores the sign-up under the hash of a new random registration token, emails
+   *   the code, and returns the token (201). The token, not the email, identifies the sign-up
+   *   in /verify and /resend-verification, so nobody else can finish or hijack it.
    */
   async register(input: RegisterInput): Promise<RegisterResponseDTO> {
-    // 1. Check if an account already exists (input is already normalized by Zod)
+    // Cheap early exit before the bcrypt work; the repository re-checks under the email lock.
     const existingUser = await authRepository.findUserByEmail(input.email);
-
-    if (existingUser) {
-      // Case A: User exists and is already verified -> 409 Conflict
-      if (existingUser.isEmailVerified) {
-        throw new ConflictError("An account with this email already exists");
-      }
-
-      // Case B: Existing unverified account
-      // Return VERIFICATION_REQUIRED without generating new OTP or sending email
-      return toRegisterResponseDTO({
-        status: "VERIFICATION_REQUIRED",
-        message:
-          "An account with this email already exists but is not verified. Please verify your email or request a new verification code.",
-        email: existingUser.email,
-      });
+    if (existingUser?.isEmailVerified) {
+      throw new ConflictError(ACCOUNT_EXISTS_MESSAGE);
     }
 
-    // Case C: Brand new user registration
     const passwordHash = await hashPassword(input.password);
+    const registrationToken = randomBytes(32).toString("base64url");
     const otp = generateOTP();
-    const otpHash = hashOTP(otp, "email-verification");
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
 
-    // Atomic transaction: creates User + initial EmailVerification record
-    const { user } = await authRepository.createUserWithVerification({
+    const result = await authRepository.createPendingRegistration({
       email: input.email,
       passwordHash,
       name: input.name,
-      otpHash,
-      expiresAt,
+      tokenHash: hashToken(registrationToken),
+      otpHash: hashOTP(otp, "email-verification"),
     });
 
-    // Send verification email strictly AFTER database commit (Rule #15); best effort, not awaited.
-    // If it is not delivered, the user recovers via resend-verification.
-    sendEmailInBackground("VERIFICATION_OTP", user.id, () =>
-      emailService.sendVerificationOTP(user.email, user.name || "CollabDocs User", otp),
+    if (result.status === "ACCOUNT_EXISTS") {
+      throw new ConflictError(ACCOUNT_EXISTS_MESSAGE);
+    }
+    if (result.status === "COOLDOWN") {
+      throw new TooManyRequestsError(
+        result.retryAfterMs / 1000,
+        "A verification code was just sent to this email. Please wait a moment before trying again.",
+      );
+    }
+
+    const { registration } = result;
+
+    // Send strictly AFTER the commit (Rule #15); best effort, not awaited. If it is not
+    // delivered, the user asks for a new code with the token.
+    sendEmailInBackground("VERIFICATION_OTP", { registrationId: registration.id }, () =>
+      emailService.sendVerificationOTP(
+        registration.email,
+        registration.name || "CollabDocs User",
+        otp,
+      ),
     );
 
     return toRegisterResponseDTO({
-      status: "USER_CREATED",
-      message:
-        "Registration successful. Please check your email for your verification code.",
-      email: user.email,
+      registrationToken,
+      email: registration.email,
+      codeExpiresInSeconds: REGISTRATION_CODE_TTL_MS / 1000,
+      resendAvailableInSeconds: RESEND_COOLDOWN_SECONDS,
     });
   }
 
   /**
-   * Resend Verification OTP Workflow
-   * Explicitly requests a new verification OTP for an existing unverified account.
+   * Resend code: emails a new code for the sign-up behind the registration token.
+   * - No live sign-up (unknown, expired, finished): 404, the client goes back to register.
+   * - Attempts used up on the still-active code: 429 until it expires.
+   * - Last code sent less than a minute ago: 429 + Retry-After.
+   * Resending keeps the attempt count while the old code is still active (no fresh guesses).
    */
   async resendVerification(
     input: ResendVerificationInput,
-  ): Promise<AuthMessageDTO> {
-    const user = await authRepository.findUserByEmail(input.email);
-
-    // If user does not exist or is already verified:
-    // Return generic message to prevent email enumeration. Do NOT generate or send OTP.
-    if (!user || user.isEmailVerified) {
-      return toAuthMessageDTO(
-        "If an unverified account exists with this email, we'll send a verification code.",
-      );
-    }
-
-    // User exists and is unverified:
+  ): Promise<ResendVerificationResponseDTO> {
     const otp = generateOTP();
-    const otpHash = hashOTP(otp, "email-verification");
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+    const result = await authRepository.rotatePendingRegistrationCode(
+      hashToken(input.registrationToken),
+      hashOTP(otp, "email-verification"),
+    );
 
-    // Issue without resetting an active attempt budget (rotates, or refuses while locked or
-    // within the SEC-01 resend cooldown)
-    const issued = await authRepository.issueVerificationOtp(user.id, {
-      otpHash,
-      expiresAt,
-    });
-
-    // Send email strictly AFTER database commit (Rule #15); only when a code was issued or
-    // rotated (nothing while locked or cooling down). The response is the same either way.
-    // Best effort, not awaited: the generic response must not depend on SMTP.
-    if (shouldEmailIssuedOtp(issued)) {
-      sendEmailInBackground("VERIFICATION_OTP", user.id, () =>
-        emailService.sendVerificationOTP(user.email, user.name || "CollabDocs User", otp),
-      );
+    switch (result.status) {
+      case "NOT_FOUND":
+        throw new NotFoundError(SIGN_UP_EXPIRED_MESSAGE);
+      case "LOCKED":
+        throw new TooManyRequestsError(
+          result.retryAfterMs / 1000,
+          "Too many failed attempts. You can request a new code when the current one expires.",
+        );
+      case "COOLDOWN":
+        throw new TooManyRequestsError(
+          result.retryAfterMs / 1000,
+          "A code was just sent. Please wait a moment before requesting another.",
+        );
     }
 
-    return toAuthMessageDTO(
-      "If an unverified account exists with this email, we'll send a new verification code.",
+    const { registration, codeExpiresAt } = result;
+
+    // Post-commit, best effort (Rule #15)
+    sendEmailInBackground("VERIFICATION_OTP", { registrationId: registration.id }, () =>
+      emailService.sendVerificationOTP(
+        registration.email,
+        registration.name || "CollabDocs User",
+        otp,
+      ),
     );
+
+    return toResendVerificationResponseDTO({
+      codeExpiresInSeconds: secondsUntil(codeExpiresAt),
+      resendAvailableInSeconds: RESEND_COOLDOWN_SECONDS,
+    });
   }
 
   /**
-   * Email Verification Workflow
+   * Verify code: checks the code for the sign-up behind the registration token, creates the
+   * verified account, and signs the user in (same result as login).
+   * - No live sign-up: 404.
+   * - Code expired, attempts used up, or wrong: 400 (each attempt counts, 5 per code).
+   * - A verified account for the email appeared meanwhile (another sign-up won): 409.
    */
-  async verifyEmail(input: VerifyEmailInput): Promise<AuthMessageDTO> {
-    // 1. User exists & 3. Verification exists & 5. OTP not consumed
-    const user = await authRepository.findUserWithLatestVerification(
-      input.email,
+  async verifyEmail(input: VerifyEmailInput, meta?: SessionMeta): Promise<LoginResult> {
+    const registration = await authRepository.findPendingRegistrationByTokenHash(
+      hashToken(input.registrationToken),
     );
-
-    if (!user) {
-      throw new BadRequestError("Invalid or expired verification code");
+    if (!registration || registration.expiresAt <= new Date()) {
+      throw new NotFoundError(SIGN_UP_EXPIRED_MESSAGE);
     }
 
-    // 2. User is unverified
-    if (user.isEmailVerified) {
-      return toAuthMessageDTO("Email is already verified. You can log in.");
+    // Atomically reserve one attempt BEFORE checking the code, so concurrent submissions
+    // can never exceed maxAttempts in total.
+    const claim = await authRepository.claimPendingRegistrationAttempt(registration.id);
+    if (claim.status === "NOT_FOUND") {
+      throw new NotFoundError(SIGN_UP_EXPIRED_MESSAGE);
     }
-
-    const verification = user.verifications[0];
-    if (!verification) {
-      throw new BadRequestError(OTP_UNAVAILABLE_MESSAGES.NOT_FOUND);
-    }
-
-    // 4. Atomically reserve one attempt BEFORE checking the code.
-    //    Rejects exhausted, expired, or consumed codes; concurrent submissions
-    //    can never exceed maxAttempts in total.
-    const claim = await authRepository.claimVerificationAttempt(verification.id);
     if (claim.status !== "CLAIMED") {
       throw new BadRequestError(OTP_UNAVAILABLE_MESSAGES[claim.status]);
     }
 
-    // 5. OTP matches (the reserved attempt stays counted when it does not).
-    //    SEC-10: keyed HMAC, constant-time comparison.
-    if (!otpMatches(input.otp, verification.otpHash, "email-verification")) {
+    // The reserved attempt stays counted when the code does not match.
+    // SEC-10: keyed HMAC, constant-time comparison.
+    if (!otpMatches(input.otp, registration.otpHash, "email-verification")) {
       throw new BadRequestError("Invalid verification code");
     }
 
-    // 6. Atomically consume OTP (only if still this code) + verify user. The stored hash that
-    //    was just matched is passed, so a concurrent rotation (new otpHash) makes this fail.
-    const success = await authRepository.consumeVerificationAndVerifyUser(
-      user.id,
-      verification.id,
-      verification.otpHash,
+    // Consumes the sign-up only if it still holds the code just matched (a concurrent resend
+    // or completion makes this fail) and creates the account, in one transaction.
+    const completed = await authRepository.completePendingRegistration(
+      registration.id,
+      registration.otpHash,
     );
 
-    if (!success) {
+    if (completed.status === "CODE_UNAVAILABLE") {
       throw new BadRequestError(OTP_UNAVAILABLE_MESSAGES.CONSUMED);
     }
+    if (completed.status === "ACCOUNT_EXISTS") {
+      throw new ConflictError(`${ACCOUNT_EXISTS_MESSAGE}. Please log in.`);
+    }
 
-    return toAuthMessageDTO("Email verified successfully. You can now log in.");
+    return this.startSession(completed.user, meta);
   }
 
   /**
@@ -244,7 +271,7 @@ export class AuthService {
    */
   async login(
     input: LoginInput,
-    meta?: { userAgent?: string | null; ipAddress?: string | null },
+    meta?: SessionMeta,
   ): Promise<LoginResult> {
     const user = await authRepository.findUserByEmail(input.email);
     if (!user) {
@@ -263,11 +290,22 @@ export class AuthService {
     }
 
     if (!user.isEmailVerified) {
-      throw new ForbiddenError(
-        "Please verify your email address before logging in.",
-      );
+      // Only accounts created before sign-ups required verification can be here; registering
+      // again with this email and verifying upgrades this same account.
+      throw new ForbiddenError(UNVERIFIED_LOGIN_MESSAGE);
     }
 
+    return this.startSession(user, meta);
+  }
+
+  /**
+   * Creates a session for a verified user: access token, refresh token, and the persisted
+   * Session row (login and verify).
+   */
+  private async startSession(
+    user: { id: string; email: string; name: string | null; tokenVersion: number },
+    meta?: SessionMeta,
+  ): Promise<LoginResult> {
     const accessToken = signAccessToken({ userId: user.id, tv: user.tokenVersion });
     const refreshToken = signRefreshToken({ userId: user.id });
     const tokenHash = hashToken(refreshToken);
@@ -297,7 +335,7 @@ export class AuthService {
    */
   async refreshSession(
     refreshToken: string,
-    meta?: { userAgent?: string | null; ipAddress?: string | null },
+    meta?: SessionMeta,
   ): Promise<RefreshSessionResult> {
     if (!refreshToken) {
       throw new RefreshSessionError("Refresh token is required", false);
@@ -438,7 +476,7 @@ export class AuthService {
     //    was issued or rotated (nothing while locked or cooling down).
     //    Best effort, not awaited: registered and unknown emails get the same response, same speed.
     if (shouldEmailIssuedOtp(issued)) {
-      sendEmailInBackground("PASSWORD_RESET_OTP", user.id, () =>
+      sendEmailInBackground("PASSWORD_RESET_OTP", { userId: user.id }, () =>
         emailService.sendPasswordResetOTP(user.email, user.name || "CollabDocs User", otp),
       );
     }

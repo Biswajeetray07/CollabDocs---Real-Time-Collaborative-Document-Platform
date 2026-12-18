@@ -30,28 +30,46 @@ export function toAuthUserDTO(user: {
 }
 
 /**
- * Response payload for POST /api/auth/register.
+ * Response payload for POST /api/auth/register (201).
+ * `registrationToken` identifies this sign-up in /verify and /resend-verification; the client
+ * keeps it (e.g. across a page refresh) until the sign-up is verified or expires. The two
+ * countdowns are in whole seconds, from the server's clock.
  */
 export interface RegisterResponseDTO {
-  status: "USER_CREATED" | "VERIFICATION_REQUIRED";
-  message: string;
+  registrationToken: string;
   email: string;
+  codeExpiresInSeconds: number;
+  resendAvailableInSeconds: number;
 }
 
-export function toRegisterResponseDTO(data: {
-  status: "USER_CREATED" | "VERIFICATION_REQUIRED";
-  message: string;
-  email: string;
-}): RegisterResponseDTO {
+export function toRegisterResponseDTO(data: RegisterResponseDTO): RegisterResponseDTO {
   return {
-    status: data.status,
-    message: data.message,
+    registrationToken: data.registrationToken,
     email: data.email,
+    codeExpiresInSeconds: data.codeExpiresInSeconds,
+    resendAvailableInSeconds: data.resendAvailableInSeconds,
   };
 }
 
 /**
- * Response payload for POST /api/auth/login.
+ * Response payload for POST /api/auth/resend-verification: the new code's countdowns.
+ */
+export interface ResendVerificationResponseDTO {
+  codeExpiresInSeconds: number;
+  resendAvailableInSeconds: number;
+}
+
+export function toResendVerificationResponseDTO(
+  data: ResendVerificationResponseDTO,
+): ResendVerificationResponseDTO {
+  return {
+    codeExpiresInSeconds: data.codeExpiresInSeconds,
+    resendAvailableInSeconds: data.resendAvailableInSeconds,
+  };
+}
+
+/**
+ * Response payload for POST /api/auth/login and POST /api/auth/verify (which signs in).
  * Note: Refresh token is excluded because it is delivered exclusively via an HttpOnly cookie.
  */
 export interface LoginResponseDTO {
@@ -70,7 +88,7 @@ export function toLoginResponseDTO(
 }
 
 /**
- * Internal result from AuthService.login before the controller separates
+ * Internal result from AuthService.login / verifyEmail before the controller separates
  * the HttpOnly cookie (refreshToken) from the response body (accessToken + user).
  */
 export interface LoginResult {
@@ -136,8 +154,6 @@ export function toRefreshSessionResult(
 
 /**
  * Generic message response payload for status and action endpoints:
- * - /api/auth/resend-verification
- * - /api/auth/verify
  * - /api/auth/logout
  * - /api/auth/forgot-password
  * - /api/auth/reset-password

@@ -4,7 +4,7 @@ import { logger } from "./logger.js";
 // ---------------------------------------------------------------------------
 // DATA-07 — periodic retention cleanup for expired auth records.
 //
-// Deletes sessions, email verification OTPs and password reset OTPs whose
+// Deletes sessions, pending sign-ups and password reset OTPs whose
 // `expiresAt` is strictly before the run's cutoff (the time the run started).
 // Each delete is one idempotent bulk statement, so several app instances
 // running this concurrently is harmless: they delete disjoint or already-gone
@@ -15,7 +15,7 @@ export const RETENTION_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 export interface RetentionCleanupResult {
   sessions: number;
-  emailVerifications: number;
+  pendingRegistrations: number;
   passwordResets: number;
 }
 
@@ -39,10 +39,10 @@ export async function runRetentionCleanup(
   try {
     const cutoff = now;
     const sessions = await authRepository.deleteExpiredSessions(cutoff);
-    const emailVerifications = await authRepository.deleteExpiredEmailVerifications(cutoff);
+    const pendingRegistrations = await authRepository.deleteExpiredPendingRegistrations(cutoff);
     const passwordResets = await authRepository.deleteExpiredPasswordResets(cutoff);
 
-    const result: RetentionCleanupResult = { sessions, emailVerifications, passwordResets };
+    const result: RetentionCleanupResult = { sessions, pendingRegistrations, passwordResets };
     logger.info({ ...result, cutoff: cutoff.toISOString() }, "Retention cleanup completed");
     return result;
   } catch (err) {
