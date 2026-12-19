@@ -1,0 +1,109 @@
+import { useState } from 'react'
+import { Link } from 'react-router'
+import { DocumentIcon, PlusIcon } from '@/components/icons'
+import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty-state'
+import { Eyebrow } from '@/components/ui/eyebrow'
+import { QueryError } from '@/components/ui/query-error'
+import { PageSpinner } from '@/components/ui/spinner'
+import { useCurrentUser } from '@/features/auth/session'
+import { RecentDocuments } from '@/features/documents/components/recent-documents'
+import { ReceivedInvitations } from '@/features/members/components/received-invitations'
+import { SharedWithYou } from '@/features/sharing/components/shared-with-you'
+import { useDocumentTitle } from '@/lib/document-title'
+import { formatDate } from '@/lib/format'
+import { CreateWorkspaceDialog } from '../components/create-workspace-dialog'
+import { RoleTag } from '../components/role-tag'
+import { useWorkspaces } from '../queries'
+import type { Workspace } from '../types'
+
+/** "/": every workspace you belong to. */
+export default function WorkspacesHomePage() {
+  const user = useCurrentUser()
+  const workspaces = useWorkspaces()
+  const [creating, setCreating] = useState(false)
+  const firstName = user.name?.trim().split(/\s+/)[0]
+  useDocumentTitle('Your workspaces')
+
+  return (
+    <div className="mx-auto flex max-w-5xl flex-col gap-8">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-col gap-2">
+          <Eyebrow tone="cyan">Your workspaces</Eyebrow>
+          <h1 className="text-title">
+            {firstName ? `Welcome back, ${firstName}` : 'Welcome back'}
+          </h1>
+        </div>
+        {workspaces.data && workspaces.data.length > 0 && (
+          <Button icon={<PlusIcon className="size-4" />} onClick={() => setCreating(true)}>
+            New workspace
+          </Button>
+        )}
+      </div>
+
+      <ReceivedInvitations />
+
+      <RecentDocuments />
+
+      <SharedWithYou />
+
+      {workspaces.isPending ? (
+        <PageSpinner label="Loading your workspaces" />
+      ) : workspaces.isError ? (
+        <QueryError
+          what="your workspaces"
+          error={workspaces.error}
+          onRetry={() => void workspaces.refetch()}
+          retrying={workspaces.isFetching}
+        />
+      ) : workspaces.data.length === 0 ? (
+        <EmptyState
+          icon={<DocumentIcon className="size-5" />}
+          title="Create your first workspace"
+          description="A workspace holds your team's documents, folders and chat. Invite people once it's set up."
+          action={
+            <Button icon={<PlusIcon className="size-4" />} onClick={() => setCreating(true)}>
+              Create workspace
+            </Button>
+          }
+        />
+      ) : (
+        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {workspaces.data.map((workspace) => (
+            <li key={workspace.id}>
+              <WorkspaceCard workspace={workspace} />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <CreateWorkspaceDialog open={creating} onClose={() => setCreating(false)} />
+    </div>
+  )
+}
+
+function WorkspaceCard({ workspace }: { workspace: Workspace }) {
+  const updated = formatDate(workspace.updatedAt)
+
+  return (
+    <Link
+      to={`/w/${workspace.id}`}
+      className="group flex h-full flex-col gap-4 rounded-card bg-canvas p-5 ring-1 ring-line-soft ring-inset transition-shadow hover:ring-line-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-field bg-surface-soft font-display text-ui font-semibold text-ink-strong ring-1 ring-line-soft ring-inset">
+          {workspace.name.trim().charAt(0).toUpperCase() || '·'}
+        </span>
+        <RoleTag role={workspace.role} />
+      </div>
+      <div className="flex min-w-0 flex-col gap-1">
+        <span className="truncate text-body font-semibold text-ink-strong group-hover:underline group-hover:underline-offset-4">
+          {workspace.name}
+        </span>
+        {updated && (
+          <span className="font-mono text-caption text-ink-faint">Updated {updated}</span>
+        )}
+      </div>
+    </Link>
+  )
+}

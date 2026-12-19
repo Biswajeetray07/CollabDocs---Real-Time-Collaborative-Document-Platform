@@ -1,0 +1,298 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import {
+  CloseIcon,
+  DocumentIcon,
+  PlusIcon,
+  SendIcon,
+  SparkleIcon,
+  StopIcon,
+} from '@/components/icons'
+import { SidePanel } from '@/components/layout/side-panel'
+import { IconButton } from '@/components/ui/button'
+import { documentKeys, useDocument } from '@/features/documents/queries'
+import type { DocumentItem } from '@/features/documents/types'
+import { cn } from '@/lib/cn'
+import type { AssistantCard, CardPlace } from '../cards'
+import { useAssistantChat } from '../chat-store'
+import {
+  captureDocument,
+  getActiveDocument,
+  onAskAboutSelection,
+  subscribeActiveDocument,
+} from '../editor-bridge'
+import type { AssistantInput, Tone } from '../types'
+import { AssistantMessageView } from './assistant-message'
+import { CardGrid } from './card-grid'
+
+/** Matches the backend's limit on one message. */
+const MAX_INPUT = 8_000
+
+interface AssistantChatPanelProps {
+  workspaceId: string
+  active: boolean
+  onClose: () => void
+}
+
+/** The assistant in the side panel: quick-action cards, the conversation, and the input. */
+export default function AssistantChatPanel({ workspaceId, active, onClose }: AssistantChatPanelProps) {
+  const [{ messages, busy }, chat] = useAssistantChat(workspaceId)
+  const openDocument = useSyncExternalStore(subscribeActiveDocument, getActiveDocument)
+  const queryClient = useQueryClient()
+  const [useDocumentText, setUseDocumentText] = useState(true)
+  const [text, setText] = useState('')
+  const [pendingCard, setPendingCard] = useState<AssistantCard | null>(null)
+  const [showCards, setShowCards] = useState(false)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const logRef = useRef<HTMLDivElement>(null)
+
+  const document = useDocumentText ? openDocument : null
+  const place: CardPlace = !document ? 'none' : document.hasSelection ? 'selection' : 'document'
+  const content = text.trim()
+
+  // "Ask AI" beside selected text: show the cards for the selection, ready to type a question.
+  useEffect(
+    () =>
+      onAskAboutSelection(() => {
+        setUseDocumentText(true)
+        setPendingCard(null)
+        setShowCards(true)
+        // After the panel has opened (it may have been hidden behind another one).
+        requestAnimationFrame(() => inputRef.current?.focus())
+      }),
+    [],
+  )
+
+  // Follow the answer as it streams in, unless you scrolled up to read something.
+  const lastContent = messages.at(-1)?.content
+  useEffect(() => {
+    const log = logRef.current
+    if (log && log.scrollHeight - log.scrollTop - log.clientHeight < 120) {
+      log.scrollTop = log.scrollHeight
+    }
+  }, [messages.length, lastContent])
+
+  function send(input: Pick<AssistantInput, 'text' | 'card' | 'tone'>) {
+    const name =
+      document &&
+      queryClient.getQueryData<DocumentItem>(documentKeys.document(workspaceId, document.documentId))
+        ?.name
+    const captured = document ? captureDocument(name || 'Untitled document') : null
+    chat.send({
+      ...input,
+      document: captured?.document ?? null,
+      replaceTarget: captured?.replaceTarget ?? null,
+    })
+    setShowCards(false)
+  }
+
+  function runCard(card: AssistantCard, tone?: Tone) {
+    send({
+      text: tone ? `Rewrite the selection in a ${tone} tone` : (card.message ?? card.label),
+      card: card.card,
+      tone: tone ?? null,
+    })
+  }
+
+  function fillCard(card: AssistantCard) {
+    setPendingCard(card)
+    setShowCards(false)
+    inputRef.current?.focus()
+  }
+
+  function submit(event?: FormEvent) {
+    event?.preventDefault()
+    if (!content || content.length > MAX_INPUT || busy) return
+    send({ text: (pendingCard?.prefix ?? '') + content, card: pendingCard?.card ?? null })
+    setText('')
+    setPendingCard(null)
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault()
+      submit()
+    }
+  }
+
+  const cards = (
+    <CardGrid
+      place={place}
+      canEdit={document?.canEdit ?? false}
+      disabled={busy}
+      onRun={runCard}
+      onFill={fillCard}
+    />
+  )
+
+  return (
+    <SidePanel title="Assistant" icon={<SparkleIcon className="size-5" />} active={active} onClose={onClose}>
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line-soft px-3 py-2">
+        {openDocument ? (
+          <DocumentChip
+            workspaceId={workspaceId}
+            documentId={openDocument.documentId}
+            withSelection={openDocument.hasSelection}
+            on={useDocumentText}
+            onToggle={() => setUseDocumentText((value) => !value)}
+          />
+        ) : (
+          <span className="text-caption text-ink-faint">No document open</span>
+        )}
+        <IconButton
+          label="New chat"
+          size="sm"
+          disabled={messages.length === 0}
+          onClick={() => {
+            chat.clear()
+            setShowCards(false)
+          }}
+        >
+          <PlusIcon className="size-4" />
+        </IconButton>
+      </div>
+
+      <div
+        ref={logRef}
+        role="log"
+        aria-label="Conversation with the assistant"
+        aria-busy={busy}
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4"
+      >
+        {messages.length === 0 ? (
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1">
+              <h3 className="font-display text-subheading font-semibold text-ink-strong">
+                How can I help?
+              </h3>
+              <p className="text-small text-ink-muted">
+                {place === 'selection'
+                  ? 'Work on the text you selected, or ask anything.'
+                  : place === 'document'
+                    ? 'Ask about this document, or pick a quick action.'
+                    : 'Ask anything, or let me draft something for you.'}
+              </p>
+            </div>
+            {cards}
+          </div>
+        ) : (
+          messages.map((message, index) => (
+            <AssistantMessageView
+              key={message.id}
+              message={message}
+              workspaceId={workspaceId}
+              isLast={index === messages.length - 1 && !busy}
+              onRegenerate={() => chat.regenerate()}
+              onRate={(rating) => chat.rate(message.id, rating)}
+            />
+          ))
+        )}
+      </div>
+
+      <form onSubmit={submit} className="flex shrink-0 flex-col gap-2 border-t border-line-soft p-3">
+        {messages.length > 0 && (
+          <>
+            <button
+              type="button"
+              aria-expanded={showCards}
+              onClick={() => setShowCards((value) => !value)}
+              className="inline-flex items-center gap-1.5 self-start text-caption font-medium text-ink-muted hover:text-ink-strong"
+            >
+              <SparkleIcon className="size-3.5" />
+              Quick actions
+            </button>
+            {showCards && cards}
+          </>
+        )}
+
+        {pendingCard && (
+          <div className="flex items-center gap-1.5 self-start rounded-chip bg-sky-wash py-0.5 pr-0.5 pl-2 text-caption font-medium text-sky-deep">
+            {pendingCard.label}
+            <IconButton label="Cancel" size="sm" className="size-6" onClick={() => setPendingCard(null)}>
+              <CloseIcon className="size-3" />
+            </IconButton>
+          </div>
+        )}
+
+        <div className="flex items-end gap-2">
+          <textarea
+            ref={inputRef}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={handleKeyDown}
+            rows={1}
+            aria-label="Ask the assistant"
+            placeholder={
+              pendingCard?.placeholder ?? (document ? 'Ask about this document…' : 'Ask the assistant…')
+            }
+            aria-invalid={content.length > MAX_INPUT || undefined}
+            className="field-sizing-content max-h-40 min-h-10 flex-1 resize-none rounded-field bg-canvas px-3 py-2 text-small text-ink ring-1 ring-line ring-inset placeholder:text-ink-faint focus:ring-2 focus:ring-sky focus:outline-none"
+          />
+          {busy ? (
+            <IconButton label="Stop" variant="secondary" onClick={() => chat.stop()}>
+              <StopIcon className="size-4" />
+            </IconButton>
+          ) : (
+            <IconButton
+              type="submit"
+              label="Send"
+              variant="primary"
+              disabled={!content || content.length > MAX_INPUT}
+            >
+              <SendIcon className="size-4" />
+            </IconButton>
+          )}
+        </div>
+        <p className="text-micro text-ink-faint">
+          Answers are written by AI and can be wrong. What you send is processed by NVIDIA's AI
+          service.
+        </p>
+      </form>
+    </SidePanel>
+  )
+}
+
+/** Which document the assistant reads; click to stop (or start) sending it. */
+function DocumentChip({
+  workspaceId,
+  documentId,
+  withSelection,
+  on,
+  onToggle,
+}: {
+  workspaceId: string
+  documentId: string
+  withSelection: boolean
+  on: boolean
+  onToggle: () => void
+}) {
+  const name = useDocument(workspaceId, documentId).data?.name ?? 'This document'
+
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      title={on ? 'The assistant reads this document. Click to stop.' : 'Click to let the assistant read this document.'}
+      onClick={onToggle}
+      className={cn(
+        'inline-flex min-w-0 items-center gap-1.5 rounded-chip px-2 py-1 text-caption ring-1 ring-inset transition-colors',
+        on
+          ? 'bg-sky-wash font-medium text-sky-deep ring-sky-line'
+          : 'text-ink-muted line-through ring-line-soft hover:text-ink-strong',
+      )}
+    >
+      <DocumentIcon className="size-3.5 shrink-0" />
+      <span className="truncate">
+        {name}
+        {on && withSelection && ' · selection'}
+      </span>
+    </button>
+  )
+}

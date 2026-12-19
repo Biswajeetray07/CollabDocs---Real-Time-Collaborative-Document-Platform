@@ -1,0 +1,100 @@
+import asyncio
+
+import pytest
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
+from langchain_core.outputs import ChatGenerationChunk
+
+from app.cache import AnswerCache
+from app.resilience import AnswerInterrupted, CircuitBreaker, resilient
+from app.run_log import RunRecord
+from app.schemas import ChatRequest
+
+
+class FailsAtOnce(GenericFakeChatModel):
+    async def _astream(self, *args, **kwargs):
+        raise RuntimeError("model down")
+        yield  # makes this an async generator
+
+
+class FailsMidway(GenericFakeChatModel):
+    async def _astream(self, *args, **kwargs):
+        yield ChatGenerationChunk(message=AIMessageChunk(content="Half an"))
+        raise RuntimeError("connection lost")
+
+
+def backup_model(text: str = "Backup answer.") -> GenericFakeChatModel:
+    return GenericFakeChatModel(messages=iter([AIMessage(text)]))
+
+
+def ask(model, run: RunRecord | None = None):
+    config = {"configurable": {"run": run}} if run else None
+    return asyncio.run(model.ainvoke([HumanMessage("hi")], config))
+
+
+def test_fallback_answers_when_the_main_model_fails_before_writing():
+    model = resilient(
+        FailsAtOnce(messages=iter([])), "main", CircuitBreaker("main"),
+        backup_model(), "backup", CircuitBreaker("backup"),
+    )
+    run = RunRecord(path="card:summarise")
+
+    assert ask(model, run).content == "Backup answer."
+    assert run.model == "backup"
+    assert run.fallback_used is True
+
+
+def test_no_fallback_once_the_user_has_seen_part_of_the_answer():
+    backup = backup_model("Never used.")
+    model = resilient(
+        FailsMidway(messages=iter([])), "main", CircuitBreaker("main"),
+        backup, "backup", CircuitBreaker("backup"),
+    )
+
+    with pytest.raises(AnswerInterrupted):
+        ask(model)
+    assert next(backup.messages).content == "Never used."
+
+
+def test_breaker_skips_a_failing_model_for_a_while():
+    now = [0.0]
+    breaker = CircuitBreaker("main", threshold=3, cooldown=30, clock=lambda: now[0])
+    model = resilient(
+        FailsAtOnce(messages=iter([])), "main", breaker,
+        GenericFakeChatModel(messages=iter([AIMessage("Backup.")] * 5)), "backup", CircuitBreaker("backup"),
+    )
+
+    for _ in range(3):
+        ask(model)
+    assert not breaker.allows()
+
+    now[0] = 31.0
+    assert breaker.allows()
+
+
+def test_cache_expires_and_keys_on_what_the_answer_depends_on():
+    now = [0.0]
+    cache = AnswerCache(ttl_seconds=600, clock=lambda: now[0])
+    body = {
+        "workspaceId": "ws-1",
+        "card": "summarise",
+        "messages": [{"role": "user", "content": "Summarise"}],
+        "document": {"id": "d", "title": "T", "text": "We launch in May."},
+    }
+    key = AnswerCache.key(ChatRequest.model_validate(body))
+    other_text = {**body, "document": {**body["document"], "text": "We launch in June."}}
+    asked_again = {**body, "fresh": True}
+
+    assert key != AnswerCache.key(ChatRequest.model_validate(other_text))
+    assert key == AnswerCache.key(ChatRequest.model_validate(asked_again))
+
+    # Comments and versions can change while the text does not: those cards are never cached.
+    assert AnswerCache.can_cache(ChatRequest.model_validate(body))
+    assert not AnswerCache.can_cache(ChatRequest.model_validate({**body, "card": "discussions"}))
+    assert not AnswerCache.can_cache(ChatRequest.model_validate({**body, "card": None}))
+
+    cache.put(key, "Launch in May.", ["insert"])
+    assert cache.get(key) == ("Launch in May.", ["insert"])
+    now[0] = 601.0
+    assert cache.get(key) is None
+    assert cache.hit_rate == 0.5
