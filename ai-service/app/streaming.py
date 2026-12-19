@@ -1,0 +1,201 @@
+import asyncio
+import json
+import logging
+from collections.abc import AsyncIterator
+
+from langchain_core.messages import AIMessage
+
+from app.cache import AnswerCache
+from app.graph.build import ANSWER_NODES
+from app.graph.state import initial_state
+from app.graph.tools import ToolContext
+from app.resilience import AnswerInterrupted
+from app.run_log import RunRecord
+from app.schemas import ChatRequest
+
+logger = logging.getLogger("ai_service")
+
+
+class ThinkFilter:
+    """Removes <think>...</think> reasoning from streamed text, even when a tag is split across chunks."""
+
+    OPEN, CLOSE = "<think>", "</think>"
+
+    def __init__(self) -> None:
+        self._buffer = ""
+        self._inside = False
+        self._started = False
+
+    def feed(self, text: str) -> str:
+        self._buffer += text
+        out: list[str] = []
+        while True:
+            if self._inside:
+                end = self._buffer.find(self.CLOSE)
+                if end == -1:
+                    # Keep just enough to recognise a closing tag split across chunks.
+                    self._buffer = self._buffer[-(len(self.CLOSE) - 1) :]
+                    break
+                self._buffer = self._buffer[end + len(self.CLOSE) :]
+                self._inside = False
+            else:
+                start = self._buffer.find(self.OPEN)
+                if start == -1:
+                    keep = _partial_tag_length(self._buffer, self.OPEN)
+                    out.append(self._buffer[: len(self._buffer) - keep])
+                    self._buffer = self._buffer[len(self._buffer) - keep :]
+                    break
+                out.append(self._buffer[:start])
+                self._buffer = self._buffer[start + len(self.OPEN) :]
+                self._inside = True
+        return self._emit("".join(out))
+
+    def flush(self) -> str:
+        rest = "" if self._inside else self._buffer
+        self._buffer = ""
+        return self._emit(rest)
+
+    def _emit(self, text: str) -> str:
+        # Drop the blank lines a model leaves after its reasoning, before the answer starts.
+        if not self._started:
+            text = text.lstrip()
+            self._started = bool(text)
+        return text
+
+
+def _partial_tag_length(text: str, tag: str) -> int:
+    """Length of the longest end of `text` that could be the start of `tag`."""
+    for length in range(min(len(tag) - 1, len(text)), 0, -1):
+        if text.endswith(tag[:length]):
+            return length
+    return 0
+
+
+def sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+def _chunk_text(chunk: AIMessage) -> str:
+    if isinstance(chunk.content, str):
+        return chunk.content
+    return "".join(
+        part.get("text", "") for part in chunk.content if isinstance(part, dict)
+    )
+
+
+def _short(value: object, limit: int = 60) -> str:
+    text = " ".join(str(value or "").split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def step_label(tool_call: dict) -> str:
+    """What the panel shows while the agent looks something up."""
+    args = tool_call.get("args") or {}
+    name = tool_call.get("name")
+    if name == "search_workspace":
+        return f"Searching the workspace for “{_short(args.get('query'))}”"
+    if name == "read_document":
+        return "Reading a document"
+    if name == "read_section":
+        return f"Reading the section “{_short(args.get('heading'))}”"
+    if name == "list_comment_threads":
+        return "Reading the comments"
+    if name == "list_versions":
+        return "Looking at the version history"
+    if name == "compare_versions":
+        return f"Comparing with version {_short(args.get('from_version'))}"
+    if name == "propose_document":
+        return f"Preparing a new document “{_short(args.get('title'))}”"
+    return "Looking something up"
+
+
+async def stream_chat(
+    graph,
+    request: ChatRequest,
+    *,
+    max_document_chars: int,
+    timeout_seconds: int,
+    tool_context: ToolContext,
+    cache: AnswerCache,
+) -> AsyncIterator[str]:
+    """
+    Runs the graph and turns it into server-sent events: text*, then actions and done (or error).
+    When the agent looks something up, a `step` event is sent for each lookup; any text written
+    before it was only the agent thinking aloud, so the panel drops it and the answer starts over.
+    `done` carries the run id, which the panel sends back with 👍/👎 feedback.
+    Card answers are cached; every request is logged as one run record (without content).
+    """
+    run = RunRecord(path=f"card:{request.card}" if request.card else "agent")
+    cache_key = AnswerCache.key(request) if AnswerCache.can_cache(request) else None
+    try:
+        if cache_key and not request.fresh:
+            cached = cache.get(cache_key)
+            run.cache_hit_rate = cache.hit_rate
+            if cached:
+                text, actions = cached
+                run.first_text()
+                run.outcome = "cache_hit"
+                yield sse("text", {"text": text})
+                yield sse("actions", {"actions": actions})
+                yield sse("done", {"runId": run.run_id})
+                return
+
+        think = ThinkFilter()
+        answer: list[str] = []
+        actions: list[str] = []
+        title: str | None = None
+        config ={"configurable": {"tool_context": tool_context, "run": run}}
+        try:
+            async with asyncio.timeout(timeout_seconds):
+                async for mode, payload in graph.astream(
+                    initial_state(request, max_document_chars),
+                    config,
+                    stream_mode=["messages", "updates"],
+                ):
+                    if mode == "messages":
+                        message, metadata = payload
+                        # AIMessage covers streamed chunks and replies a model gave in one piece.
+                        if isinstance(message, AIMessage) and (
+                            metadata.get("langgraph_node") in ANSWER_NODES
+                        ):
+                            text = think.feed(_chunk_text(message))
+                            if text:
+                                run.first_text()
+                                answer.append(text)
+                                yield sse("text", {"text": text})
+                    elif mode == "updates":
+                        reply = (payload.get("agent") or {}).get("messages", [None])[-1]
+                        for tool_call in getattr(reply, "tool_calls", None) or []:
+                            run.tool_calls += 1
+                            answer.clear()
+                            think = ThinkFilter()
+                            yield sse("step", {"text": step_label(tool_call)})
+                        update = payload.get("finalize")
+                        if update:
+                            actions = update.get("actions", [])
+                            title = update.get("proposed_title")
+
+            tail = think.flush()
+            if tail:
+                answer.append(tail)
+                yield sse("text", {"text": tail})
+            if cache_key and "".join(answer).strip():
+                cache.put(cache_key, "".join(answer), actions)
+            run.outcome = "done"
+            # `title`: the name the agent proposed for a new document (propose_document).
+            yield sse("actions", {"actions": actions, **({"title": title} if title else {})})
+            yield sse("done", {"runId": run.run_id})
+        except TimeoutError:
+            run.outcome = "timeout"
+            yield sse("error", {"message": "The assistant took too long to answer. Please try again."})
+        except AnswerInterrupted:
+            logger.warning("Assistant answer interrupted", exc_info=True)
+            run.outcome = "interrupted"
+            yield sse("error", {"message": "The answer was cut off. Please ask again."})
+        except Exception:
+            logger.exception("Assistant request failed")
+            run.outcome = "error"
+            yield sse("error", {"message": "The assistant is unavailable right now. Please try again."})
+    finally:
+        # Also runs when the user stops the answer or closes the panel (outcome "cancelled").
+        run.log()

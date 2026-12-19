@@ -1,0 +1,404 @@
+@import "tailwindcss";
+
+/*
+ * CollabDocs design tokens.
+ *
+ * Every value below becomes a Tailwind class (bg-canvas, text-ink-muted, font-display,
+ * text-ui, rounded-card, shadow-popover ...). The default Tailwind colour, font and text-size
+ * scales are switched off on purpose, so screens can only use these tokens and stay
+ * consistent as the app grows. Light mode only for now: a dark theme can later redefine the
+ * same variables.
+ */
+@theme {
+  /* ── Colours ─────────────────────────────────────────────────────────── */
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-black: #000000;
+
+  /* Surfaces */
+  --color-canvas: #ffffff;
+  --color-surface-soft: #f7f7f8;
+  --color-surface-mist: #f3f6f6;
+
+  /* Lines (faint edges instead of borders) */
+  --color-line-soft: #efeff0;
+  --color-line: #e4e4e6;
+  --color-line-strong: #d6d7da;
+
+  /* Text */
+  --color-ink-strong: #151516;
+  --color-ink: #3a3b3d;
+  --color-ink-muted: #63656a;
+  --color-ink-faint: #7f838a;
+
+  /* Main action: the black pill */
+  --color-primary: #111112;
+  --color-primary-hover: #2c2d30;
+  --color-on-primary: #ffffff;
+
+  /* Accents: a pale wash for fills, a deep shade for text on the wash, a line for edges */
+  --color-cyan: #14b8c8;
+  --color-cyan-wash: #e8fafb;
+  --color-cyan-line: #a5e4ea;
+  --color-cyan-deep: #075c64;
+
+  --color-amber: #e3a008;
+  --color-amber-wash: #fff6dd;
+  --color-amber-line: #f3d68e;
+  --color-amber-deep: #6b3f00;
+
+  --color-coral: #ea4c62;
+  --color-coral-wash: #ffeff1;
+  --color-coral-line: #f5b5bf;
+  --color-coral-deep: #8a1630;
+
+  --color-sky: #0b9de3;
+  --color-sky-wash: #e9f7fe;
+  --color-sky-line: #92d5f7;
+  --color-sky-deep: #005a89;
+
+  --color-grey-wash: #f0f0f2;
+  --color-grey-deep: #575c66;
+
+  /* ── Fonts ───────────────────────────────────────────────────────────── */
+  --font-*: initial;
+  --font-sans: "Inter", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Sora", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* ── Text sizes (app scale, not marketing scale) ─────────────────────── */
+  --text-*: initial;
+  --text-display: 2rem; /* 32px: auth page headings */
+  --text-display--line-height: 1.15;
+  --text-display--letter-spacing: -0.015em;
+  --text-title: 1.75rem; /* 28px: page titles */
+  --text-title--line-height: 1.2;
+  --text-title--letter-spacing: -0.01em;
+  --text-heading: 1.25rem; /* 20px: section and card titles */
+  --text-heading--line-height: 1.4;
+  --text-subheading: 1.125rem; /* 18px: dialog titles */
+  --text-subheading--line-height: 1.4;
+  --text-body-lg: 1rem; /* 16px: document text */
+  --text-body-lg--line-height: 1.75;
+  --text-body: 0.9375rem; /* 15px: descriptions */
+  --text-body--line-height: 1.6;
+  --text-ui: 0.875rem; /* 14px: interface text, buttons, inputs */
+  --text-ui--line-height: 1.5;
+  --text-small: 0.8125rem; /* 13px: secondary text */
+  --text-small--line-height: 1.5;
+  --text-caption: 0.75rem; /* 12px: captions, mono labels */
+  --text-caption--line-height: 1.4;
+  --text-micro: 0.6875rem; /* 11px: tags */
+  --text-micro--line-height: 1.45;
+
+  /* ── Radii ───────────────────────────────────────────────────────────── */
+  --radius-chip: 6px;
+  --radius-field: 8px;
+  --radius-card: 12px;
+  --radius-panel: 16px;
+  --radius-dialog: 18px;
+
+  /* ── Shadows: none on cards; only floating things get one ────────────── */
+  --shadow-button: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 6px 14px -8px rgb(0 0 0 / 0.45);
+  --shadow-popover: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -8px rgb(0 0 0 / 0.16);
+  --shadow-dialog: 0 2px 6px rgb(0 0 0 / 0.05), 0 24px 64px -24px rgb(0 0 0 / 0.3);
+
+  /* ── Motion ──────────────────────────────────────────────────────────── */
+  --animate-fade-in: fade-in 160ms ease-out;
+  --animate-rise-in: rise-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+
+/* A sheet of faintly ruled paper, used behind the auth pages. */
+@utility ruled-paper {
+  background-color: var(--color-canvas);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 39px,
+    var(--color-line-soft) 39px,
+    var(--color-line-soft) 40px
+  );
+}
+
+/*
+ * Document text inside the editor (TipTap renders plain HTML elements, so they are styled here
+ * rather than with classes). Long-form reading size, generous rhythm, tokens only.
+ */
+@layer components {
+  .doc-prose {
+    min-height: 40svh;
+    outline: none;
+    color: var(--color-ink);
+    font-size: var(--text-body-lg);
+    line-height: var(--text-body-lg--line-height);
+    overflow-wrap: break-word;
+    caret-color: var(--color-ink-strong);
+  }
+
+  .doc-prose > * + * {
+    margin-top: 0.75em;
+  }
+
+  .doc-prose h1,
+  .doc-prose h2,
+  .doc-prose h3 {
+    margin-top: 1.6em;
+    line-height: 1.3;
+  }
+  .doc-prose > :first-child {
+    margin-top: 0;
+  }
+  .doc-prose h1 {
+    font-size: var(--text-title);
+  }
+  .doc-prose h2 {
+    font-size: 1.375rem;
+  }
+  .doc-prose h3 {
+    font-size: var(--text-subheading);
+  }
+
+  .doc-prose strong {
+    font-weight: 600;
+    color: var(--color-ink-strong);
+  }
+
+  .doc-prose a {
+    color: var(--color-sky-deep);
+    text-decoration: underline;
+    text-decoration-color: var(--color-sky-line);
+    text-underline-offset: 3px;
+  }
+
+  .doc-prose code {
+    padding: 0.1em 0.35em;
+    border-radius: var(--radius-chip);
+    background-color: var(--color-surface-soft);
+    box-shadow: inset 0 0 0 1px var(--color-line-soft);
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+  }
+
+  .doc-prose pre {
+    padding: 0.875rem 1rem;
+    border-radius: var(--radius-card);
+    background-color: var(--color-surface-soft);
+    box-shadow: inset 0 0 0 1px var(--color-line-soft);
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-size: var(--text-small);
+    line-height: 1.65;
+  }
+  .doc-prose pre code {
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    font-size: inherit;
+  }
+
+  .doc-prose blockquote {
+    padding-left: 1rem;
+    border-left: 3px solid var(--color-line-strong);
+    color: var(--color-ink-muted);
+  }
+
+  .doc-prose hr {
+    margin: 2em 0;
+    border: none;
+    border-top: 1px solid var(--color-line);
+  }
+  .doc-prose hr.ProseMirror-selectednode {
+    border-top-color: var(--color-sky);
+  }
+
+  .doc-prose ul,
+  .doc-prose ol {
+    padding-left: 1.5em;
+  }
+  .doc-prose ul {
+    list-style: disc;
+  }
+  .doc-prose ol {
+    list-style: decimal;
+  }
+  .doc-prose li > * + * {
+    margin-top: 0.25em;
+  }
+  .doc-prose li + li {
+    margin-top: 0.25em;
+  }
+  .doc-prose li::marker {
+    color: var(--color-ink-faint);
+  }
+
+  /* Checklists */
+  .doc-prose ul[data-type="taskList"] {
+    padding-left: 0.125em;
+    list-style: none;
+  }
+  .doc-prose ul[data-type="taskList"] li {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6em;
+  }
+  .doc-prose ul[data-type="taskList"] li > label {
+    flex: none;
+    margin-top: 0.3em;
+    user-select: none;
+  }
+  .doc-prose ul[data-type="taskList"] li > label input {
+    width: 1em;
+    height: 1em;
+    accent-color: var(--color-primary);
+    cursor: pointer;
+  }
+  .doc-prose ul[data-type="taskList"] li > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .doc-prose ul[data-type="taskList"] li[data-checked="true"] > div {
+    color: var(--color-ink-faint);
+    text-decoration: line-through;
+  }
+
+  /* "Start writing…" in an empty document */
+  .doc-prose p.is-editor-empty:first-child::before {
+    content: attr(data-placeholder);
+    float: left;
+    height: 0;
+    color: var(--color-ink-faint);
+    pointer-events: none;
+  }
+
+  .doc-prose[contenteditable="false"] ul[data-type="taskList"] input {
+    cursor: default;
+  }
+
+  /* Other people's carets (colour set inline per person) with their name above */
+  .collaboration-carets__caret {
+    position: relative;
+    margin-right: -1px;
+    margin-left: -1px;
+    border-right: 1px solid;
+    border-left: 1px solid;
+    word-break: normal;
+    pointer-events: none;
+  }
+  .collaboration-carets__label {
+    position: absolute;
+    bottom: 100%;
+    left: -1px;
+    padding: 1px 6px;
+    border-radius: 4px 4px 4px 0;
+    color: var(--color-white);
+    font-family: var(--font-sans);
+    font-size: var(--text-micro);
+    font-style: normal;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+    user-select: none;
+    pointer-events: none;
+  }
+
+  /* Text with a conversation on it; the one being read is stronger. */
+  .comment-highlight {
+    background-color: var(--color-amber-wash);
+    border-bottom: 2px solid var(--color-amber-line);
+    cursor: pointer;
+  }
+  .comment-highlight-active {
+    background-color: var(--color-amber-line);
+    border-bottom-color: var(--color-amber);
+  }
+  /* The text of a comment being written (not posted yet). */
+  .comment-highlight-draft {
+    background-color: var(--color-amber-line);
+    border-bottom: 2px dashed var(--color-amber);
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100svh;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-ui);
+    line-height: var(--text-ui--line-height);
+    font-optical-sizing: auto;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  /*
+   * Scrollbars are not drawn anywhere (the page, the sidebar, panels, lists); everything still
+   * scrolls with the wheel, touch, keyboard and trackpad.
+   */
+  * {
+    scrollbar-width: none;
+  }
+
+  *::-webkit-scrollbar {
+    display: none;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    font-weight: 500;
+    color: var(--color-ink-strong);
+    text-wrap: balance;
+  }
+
+  /* One visible keyboard focus style everywhere. */
+  :focus-visible {
+    outline: 2px solid var(--color-sky);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--color-sky-wash);
+    color: var(--color-ink-strong);
+  }
+
+  /* Respect the operating system's reduced-motion setting. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
