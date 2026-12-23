@@ -20,6 +20,8 @@ const RECIPIENT_ID = "00000000-0000-4000-8000-000000000001";
 const WORKSPACE_ID = "11111111-1111-4111-8111-111111111111";
 const DOCUMENT_ID = "33333333-3333-4333-8333-333333333333";
 const INVITATION_ID = "44444444-4444-4444-8444-444444444444";
+const THREAD_ID = "55555555-5555-4555-8555-555555555555";
+const REPLY_ID = "66666666-6666-4666-8666-666666666666";
 const CREATED_AT = new Date("2026-11-11T10:00:00.000Z");
 
 let idSeq = 0;
@@ -90,7 +92,81 @@ const validRecordFactories: Record<NotificationEventType, () => NotificationReco
       workspaceName: "Engineering",
       role: WorkspaceRole.EDITOR,
     }),
+  COMMENT_REPLIED: () =>
+    baseRecord(
+      NotificationEventType.COMMENT_REPLIED,
+      {
+        documentTitle: "Roadmap",
+        workspaceName: "Engineering",
+        threadId: THREAD_ID,
+        commentId: REPLY_ID,
+        excerpt: "Agreed, let's ship it",
+      },
+      { documentId: DOCUMENT_ID },
+    ),
+  PRD_REVIEW_REQUESTED: () =>
+    baseRecord(
+      NotificationEventType.PRD_REVIEW_REQUESTED,
+      { documentTitle: "Checkout PRD", workspaceName: "Engineering" },
+      { documentId: DOCUMENT_ID },
+    ),
+  PRD_APPROVED: () =>
+    baseRecord(
+      NotificationEventType.PRD_APPROVED,
+      { documentTitle: "Checkout PRD", workspaceName: "Engineering" },
+      { documentId: DOCUMENT_ID },
+    ),
+  BLOG_PUBLISH_REQUESTED: () =>
+    baseRecord(
+      NotificationEventType.BLOG_PUBLISH_REQUESTED,
+      { documentTitle: "Launch post", workspaceName: "Engineering" },
+      { documentId: DOCUMENT_ID },
+    ),
+  BLOG_PUBLISHED: () =>
+    baseRecord(
+      NotificationEventType.BLOG_PUBLISHED,
+      { documentTitle: "Launch post", workspaceName: "Engineering" },
+      { documentId: DOCUMENT_ID },
+    ),
 };
+
+describe("PRD and blog post notification mapping", () => {
+  it.each([
+    ["PRD_REVIEW_REQUESTED", "Checkout PRD", 'Alice Owner asked you to review "Checkout PRD".'],
+    ["PRD_APPROVED", "Checkout PRD", 'Alice Owner approved "Checkout PRD".'],
+    ["BLOG_PUBLISH_REQUESTED", "Launch post", 'Alice Owner asked you to publish "Launch post".'],
+    ["BLOG_PUBLISHED", "Launch post", 'Alice Owner published "Launch post".'],
+  ] as const)("%s names the document and links to it", (eventType, documentTitle, message) => {
+    expect(toNotificationDTO(validRecordFactories[eventType]())).toMatchObject({
+      eventType,
+      message,
+      resources: { documentId: DOCUMENT_ID, documentTitle },
+      metadata: {},
+      url: `/d/${DOCUMENT_ID}`,
+    });
+  });
+});
+
+describe("COMMENT_REPLIED mapping", () => {
+  it("maps to the document's resources, the thread and the excerpt", () => {
+    const dto = toNotificationDTO(validRecordFactories.COMMENT_REPLIED());
+
+    expect(dto).toMatchObject({
+      eventType: "COMMENT_REPLIED",
+      title: "New Reply",
+      message: 'Alice Owner replied in "Roadmap": Agreed, let\'s ship it',
+      actor: { id: ACTOR_ID, name: "Alice Owner" },
+      resources: {
+        workspaceId: WORKSPACE_ID,
+        workspaceName: "Engineering",
+        documentId: DOCUMENT_ID,
+        documentTitle: "Roadmap",
+      },
+      metadata: { threadId: THREAD_ID, commentId: REPLY_ID, excerpt: "Agreed, let's ship it" },
+      url: `/d/${DOCUMENT_ID}`,
+    });
+  });
+});
 
 const ALL_EVENT_TYPES = Object.values(NotificationEventType);
 

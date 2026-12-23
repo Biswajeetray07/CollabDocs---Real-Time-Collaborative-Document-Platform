@@ -18,6 +18,11 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  build: {
+    // Small files are put into the CSS as data: addresses, which the pages' security policy does
+    // not allow for fonts (backend lib/frontend.ts). KaTeX has one that small.
+    assetsInlineLimit: (file) => (/\.(woff2?|ttf)$/.test(file) ? false : undefined),
+  },
   server: {
     // The backend's development CORS and invitation links expect exactly this port.
     port: 5173,

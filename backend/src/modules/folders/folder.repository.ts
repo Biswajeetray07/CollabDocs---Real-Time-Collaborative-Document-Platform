@@ -1,4 +1,5 @@
 import { prisma } from "../../lib/prisma.js";
+import { escapeLike } from "../../lib/like.js";
 import { Prisma, type Folder } from "../../generated/prisma/client.js";
 import { NotFoundError, BadRequestError, ConflictError } from "../../errors/app.error.js";
 
@@ -45,7 +46,7 @@ export class FolderRepository {
         workspaceId,
         parentFolderId: parentFolderId ?? null,
         name: {
-          equals: trimmedName,
+          equals: escapeLike(trimmedName),
           mode: "insensitive",
         },
       },
@@ -318,7 +319,7 @@ export class FolderRepository {
               parentFolderId: newParentId,
               id: { not: folderId },
               name: {
-                equals: sourceFolder.name.trim(),
+                equals: escapeLike(sourceFolder.name.trim()),
                 mode: "insensitive",
               },
             },

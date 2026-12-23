@@ -12,6 +12,9 @@ router.use(authenticate);
 // 1. GET /api/workspaces/:workspaceId/documents/:documentId/access — List member access for a document
 router.get("/:workspaceId/documents/:documentId/access",documentAccessController.getAccess);
 
+// 1b. GET /api/workspaces/:workspaceId/documents/:documentId/access/me — The caller's own access and capabilities
+router.get("/:workspaceId/documents/:documentId/access/me",documentAccessController.getMyAccess);
+
 // 2. PATCH /api/workspaces/:workspaceId/documents/:documentId/access/:userId — Set or update document access override
 router.patch("/:workspaceId/documents/:documentId/access/:userId",validate(setDocumentAccessSchema),documentAccessController.setAccess);
 

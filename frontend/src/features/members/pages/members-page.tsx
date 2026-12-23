@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { PlusIcon } from '@/components/icons'
 import { Button } from '@/components/ui/button'
-import { Eyebrow } from '@/components/ui/eyebrow'
 import { QueryError } from '@/components/ui/query-error'
 import { PageSpinner } from '@/components/ui/spinner'
 import { useCurrentWorkspace } from '@/features/workspaces/queries'
@@ -25,9 +24,8 @@ export default function MembersPage() {
     <div className="mx-auto flex max-w-4xl flex-col gap-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-2">
-          <Eyebrow tone="sky">{workspace.name}</Eyebrow>
           <h1 className="text-title">Members</h1>
-          <p className="font-mono text-caption text-ink-muted">
+          <p className="text-small text-ink-muted">
             {count} member{count === 1 ? '' : 's'}
           </p>
         </div>

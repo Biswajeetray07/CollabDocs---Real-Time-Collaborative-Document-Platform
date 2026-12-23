@@ -1,5 +1,12 @@
 import { prisma } from "../../lib/prisma.js";
-import { Prisma, WorkspaceRole, type Document } from "../../generated/prisma/client.js";
+import { escapeLike } from "../../lib/like.js";
+import {
+  Prisma,
+  WorkspaceRole,
+  type Document,
+  type DocumentType,
+} from "../../generated/prisma/client.js";
+import { initialContent } from "./document-templates.js";
 
 export const SHARED_WITH_ME_INCLUDE = {
   document: {
@@ -38,6 +45,8 @@ export interface CreateDocumentData {
   workspaceId: string;
   name: string;
   folderId?: string | null;
+  /** Omitted: a blank document (the column's default). */
+  type?: DocumentType;
   createdById: string;
 }
 
@@ -58,13 +67,15 @@ export class DocumentRepository {
         workspaceId: data.workspaceId,
         name: data.name,
         folderId: data.folderId ?? null,
+        type: data.type,
         createdById: data.createdById,
-        // API-09: every document gets its content row (empty `{}`, revision 1) in the same
-        // create, so content reads, edits, versions and restores never depend on a prior GET
-        // having initialized it. Runs on the caller's client (createDocument's transaction).
+        // API-09: every document gets its content row (empty `{}` or its type's starting
+        // sections, revision 1) in the same create, so content reads, edits, versions and
+        // restores never depend on a prior GET having initialized it. Runs on the caller's
+        // client (createDocument's transaction).
         content: {
           create: {
-            content: {},
+            content: initialContent(data.type),
             revision: 1,
           },
         },
@@ -88,6 +99,29 @@ export class DocumentRepository {
       where: {
         id: documentId,
         workspaceId,
+      },
+    });
+  }
+
+  /**
+   * Finds a document with this name in one location (a folder, or the workspace root when
+   * `folderId` is null), comparing case-insensitively and ignoring surrounding spaces: the same
+   * rule as the documents_workspace_*_lower_name_idx unique indexes.
+   */
+  async findByNameInLocation(
+    workspaceId: string,
+    folderId: string | null,
+    name: string,
+    client: Prisma.TransactionClient | typeof prisma = prisma,
+  ): Promise<Document | null> {
+    return client.document.findFirst({
+      where: {
+        workspaceId,
+        folderId,
+        name: {
+          equals: escapeLike(name.trim()),
+          mode: "insensitive",
+        },
       },
     });
   }
@@ -363,7 +397,7 @@ export class DocumentRepository {
         ...(trimmedSearch
           ? {
               name: {
-                contains: trimmedSearch,
+                contains: escapeLike(trimmedSearch),
                 mode: "insensitive",
               },
             }

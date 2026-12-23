@@ -5,7 +5,8 @@ import { cn } from '@/lib/cn'
 export type NoticeTone = 'info' | 'success' | 'warning' | 'error'
 
 const tones: Record<NoticeTone, { box: string; Icon: typeof InfoIcon }> = {
-  info: { box: 'bg-sky-wash text-sky-deep ring-sky-line', Icon: InfoIcon },
+  // Plain paper: colour is kept for what went well, needs care or went wrong.
+  info: { box: 'bg-surface-soft text-ink ring-line', Icon: InfoIcon },
   success: { box: 'bg-cyan-wash text-cyan-deep ring-cyan-line', Icon: CheckIcon },
   warning: { box: 'bg-amber-wash text-amber-deep ring-amber-line', Icon: AlertIcon },
   error: { box: 'bg-coral-wash text-coral-deep ring-coral-line', Icon: AlertIcon },

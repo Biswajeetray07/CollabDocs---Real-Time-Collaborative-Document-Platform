@@ -34,7 +34,7 @@ export function DraftCommentCard({
       ref={cardRef}
       data-thread-id={DRAFT_ID}
       aria-label="New comment"
-      className="flex flex-col gap-3 rounded-card bg-canvas p-3 shadow-dialog ring-2 ring-amber ring-inset"
+      className="flex flex-col gap-3 rounded-card bg-canvas p-3 shadow-popover ring-2 ring-amber ring-inset"
     >
       {!hideQuote && (
         <blockquote className="line-clamp-3 border-l-2 border-amber-line pl-2.5 text-small wrap-break-word whitespace-pre-line text-ink-muted">

@@ -1,6 +1,5 @@
 import { LogOutIcon } from '@/components/icons'
 import { Button } from '@/components/ui/button'
-import { Eyebrow } from '@/components/ui/eyebrow'
 import { SettingsSection } from '@/components/ui/settings-section'
 import { useLogout } from '@/features/auth/hooks'
 import { useCurrentUser } from '@/features/auth/session'
@@ -16,10 +15,7 @@ export default function SettingsPage() {
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-8">
-      <div className="flex flex-col gap-2">
-        <Eyebrow tone="sky">Settings</Eyebrow>
-        <h1 className="text-title">Your account</h1>
-      </div>
+      <h1 className="text-title">Your account</h1>
 
       <SettingsSection
         title="Profile"

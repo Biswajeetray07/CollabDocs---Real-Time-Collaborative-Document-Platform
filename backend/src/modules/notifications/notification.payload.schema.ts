@@ -80,3 +80,34 @@ export const workspaceInvitationReceivedPayloadSchema = z
 export type WorkspaceInvitationReceivedPayload = z.infer<
   typeof workspaceInvitationReceivedPayloadSchema
 >;
+
+/** Longest reply excerpt stored in a COMMENT_REPLIED notification (plus a trailing "…"). */
+export const REPLY_EXCERPT_MAX_LENGTH = 140;
+
+export const commentRepliedPayloadSchema = z
+  .object({
+    documentTitle: z.string().min(1, "Document title is required"),
+    workspaceName: z.string().min(1, "Workspace name is required"),
+    threadId: z.string().uuid("Thread ID must be a valid UUID"),
+    commentId: z.string().uuid("Comment ID must be a valid UUID"),
+    excerpt: z
+      .string()
+      .min(1, "Excerpt is required")
+      .max(REPLY_EXCERPT_MAX_LENGTH + 1, "Excerpt is too long"),
+  })
+  .strict();
+
+export type CommentRepliedPayload = z.infer<typeof commentRepliedPayloadSchema>;
+
+/**
+ * PRD_REVIEW_REQUESTED, PRD_APPROVED, BLOG_PUBLISH_REQUESTED and BLOG_PUBLISHED: the names are
+ * all there is to say.
+ */
+export const prdPayloadSchema = z
+  .object({
+    documentTitle: z.string().min(1, "Document title is required"),
+    workspaceName: z.string().min(1, "Workspace name is required"),
+  })
+  .strict();
+
+export type PrdPayload = z.infer<typeof prdPayloadSchema>;

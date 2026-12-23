@@ -77,7 +77,7 @@ export default function RegisterPage() {
 
   return (
     <div className="flex flex-col gap-8">
-      <AuthPageHeader eyebrow="Get started" tone="cyan" title="Create your account">
+      <AuthPageHeader title="Create your account">
         Write and edit documents together, in real time.
       </AuthPageHeader>
 

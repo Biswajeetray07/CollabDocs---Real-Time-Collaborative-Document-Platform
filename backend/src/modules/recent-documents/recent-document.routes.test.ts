@@ -74,6 +74,7 @@ describe("GET /api/documents/recent", () => {
         document: {
           id: DOCUMENT_ID,
           name: "Roadmap",
+          type: "ROADMAP",
           workspaceId: "ws-1",
           folderId: null,
           createdAt: CREATED_AT,
@@ -93,6 +94,7 @@ describe("GET /api/documents/recent", () => {
         {
           id: DOCUMENT_ID,
           name: "Roadmap",
+          type: "ROADMAP",
           workspaceId: "ws-1",
           workspaceName: "Product",
           folderId: null,

@@ -1,6 +1,6 @@
 import type { AuthMessage } from '@/features/auth/types'
 import { api } from '@/lib/api/client'
-import type { DocumentItem, Folder, RecentDocument } from './types'
+import type { DocumentItem, DocumentType, Folder, RecentDocument } from './types'
 
 const ws = (workspaceId: string) => `/workspaces/${encodeURIComponent(workspaceId)}`
 const folderPath = (workspaceId: string, folderId: string) =>
@@ -39,8 +39,11 @@ export const documentsApi = {
   get: (workspaceId: string, documentId: string, signal?: AbortSignal) =>
     api.get<DocumentItem>(documentPath(workspaceId, documentId), { signal }),
 
-  create: (workspaceId: string, input: { name: string; folderId: string | null }) =>
-    api.post<DocumentItem>(`${ws(workspaceId)}/documents`, input),
+  /** Without a type: a blank document. */
+  create: (
+    workspaceId: string,
+    input: { name: string; folderId: string | null; type?: DocumentType },
+  ) => api.post<DocumentItem>(`${ws(workspaceId)}/documents`, input),
 
   rename: (workspaceId: string, documentId: string, name: string) =>
     api.patch<DocumentItem>(documentPath(workspaceId, documentId), { name }),

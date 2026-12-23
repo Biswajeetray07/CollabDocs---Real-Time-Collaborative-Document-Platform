@@ -35,13 +35,19 @@ export function isDatabaseConnectionError(err: unknown): boolean {
     return true;
   }
 
-  // REL-03: P2028 is shared by several transaction API errors. Only the transaction-start
-  // timeout (no pooled connection became available within maxWait) is transient; others,
-  // such as "Transaction already closed" or an expired transaction, keep the generic path.
+  // REL-03: P2028 is shared by several transaction API errors. Two are transient:
+  // - the transaction-start timeout (no pooled connection became available within maxWait);
+  // - an expired transaction ("A query/commit cannot be executed on an expired transaction"):
+  //   the database answered too slowly for the transaction timeout, typically while a
+  //   suspended Neon compute wakes up. Prisma rolls an expired transaction back, so nothing
+  //   was written and the request is safe to retry.
+  // Others, such as "Transaction already closed" (a committed or rolled-back transaction used
+  // again: a bug), keep the generic path.
   if (
     anyErr.code === "P2028" &&
     typeof anyErr.message === "string" &&
-    anyErr.message.includes("Unable to start a transaction in the given time")
+    (anyErr.message.includes("Unable to start a transaction in the given time") ||
+      anyErr.message.includes("expired transaction"))
   ) {
     return true;
   }

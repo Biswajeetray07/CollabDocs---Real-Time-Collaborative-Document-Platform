@@ -33,7 +33,7 @@ export function WorkspaceSwitcher() {
           key={workspace.id}
           icon={
             workspace.id === current?.id ? (
-              <CheckIcon className="size-4 text-cyan-deep" />
+              <CheckIcon className="size-4 text-sky-deep" />
             ) : (
               // Empty slot so every name lines up with the checked one.
               <span />
@@ -71,7 +71,7 @@ export function WorkspaceSwitcher() {
           <Link
             to={`/w/${current.id}`}
             title={`${current.name}: overview`}
-            className="flex min-w-0 items-center gap-2 rounded-field py-1 pr-1 pl-1 transition-colors hover:bg-surface-soft"
+            className="flex min-w-0 items-center gap-2 rounded-field py-1 pr-1 pl-1 transition-colors hover:bg-ink-strong/6"
           >
             <WorkspaceMark workspace={current} />
             <span className="max-w-48 truncate text-ui font-semibold text-ink-strong">
@@ -81,7 +81,7 @@ export function WorkspaceSwitcher() {
           <Menu
             {...menuProps}
             label="Switch workspace"
-            triggerClassName="flex size-7 items-center justify-center rounded-field text-ink-faint transition-colors hover:bg-surface-soft hover:text-ink-strong"
+            triggerClassName="flex size-7 items-center justify-center rounded-field text-ink-faint transition-colors hover:bg-ink-strong/6 hover:text-ink-strong"
             trigger={<ChevronDownIcon className="size-4" />}
           >
             {items}
@@ -91,7 +91,7 @@ export function WorkspaceSwitcher() {
         <Menu
           {...menuProps}
           label={current ? `Workspace: ${current.name}. Switch workspace` : 'Choose a workspace'}
-          triggerClassName="flex max-w-64 items-center gap-2 rounded-field py-1 pr-1.5 pl-1 transition-colors hover:bg-surface-soft"
+          triggerClassName="flex max-w-64 items-center gap-2 rounded-field py-1 pr-1.5 pl-1 transition-colors hover:bg-ink-strong/6"
           trigger={
             <>
               {current && <WorkspaceMark workspace={current} />}
@@ -132,7 +132,7 @@ function WorkspaceMark({ workspace }: { workspace: Workspace }) {
   return (
     <span
       aria-hidden="true"
-      className="flex size-6 shrink-0 items-center justify-center rounded-field bg-ink-strong font-display text-caption font-semibold text-canvas uppercase"
+      className="flex size-6 shrink-0 items-center justify-center rounded-field bg-primary font-display text-caption font-bold text-on-primary uppercase"
     >
       {workspace.name.trim().charAt(0) || '?'}
     </span>

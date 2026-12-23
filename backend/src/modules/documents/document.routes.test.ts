@@ -69,6 +69,7 @@ describe("Shared With Me HTTP Routes Integration", () => {
         documentId: "doc-uuid-1",
         workspaceId: "workspace-uuid-1",
         name: "Project Plan",
+        type: "DOCUMENT",
         owner: {
           id: "owner-uuid-1",
           name: "Owner User",
@@ -385,6 +386,7 @@ describe("Shared With Me HTTP Routes Integration", () => {
         workspaceId: WORKSPACE_ID,
         folderId: null,
         name: "New Architecture Plan",
+        type: "DOCUMENT" as const,
         createdById: AUTH_USER_ID,
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -414,6 +416,7 @@ describe("Shared With Me HTTP Routes Integration", () => {
         workspaceId: WORKSPACE_ID,
         folderId: null,
         name: "Existing Doc",
+        type: "DOCUMENT" as const,
         createdById: AUTH_USER_ID,
         createdAt: new Date(),
         updatedAt: new Date(),

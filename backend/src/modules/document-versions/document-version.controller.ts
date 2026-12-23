@@ -134,6 +134,34 @@ export class DocumentVersionController {
       next(error);
     }
   };
+
+  /**
+   * DELETE /api/documents/:documentId/versions/:versionNumber
+   * Permanently deletes one version (workspace owners and admins only).
+   * Returns HTTP 200 with the number, kind and name of the deleted version.
+   */
+  deleteVersion = async (
+    req: Request,
+    res: ValidatedResponse<{ params: VersionNumberParamInput }>,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      if (!req.user) {
+        throw new UnauthorizedError("User is not authenticated");
+      }
+
+      const { documentId, versionNumber } = res.locals.params;
+      const deleted = await documentVersionService.deleteVersion(
+        documentId,
+        versionNumber,
+        req.user.id,
+      );
+
+      sendSuccess(res, deleted, 200);
+    } catch (error) {
+      next(error);
+    }
+  };
 }
 
 export const documentVersionController = new DocumentVersionController();

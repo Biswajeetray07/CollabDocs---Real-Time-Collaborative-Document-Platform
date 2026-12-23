@@ -51,7 +51,7 @@ export function VersionsPanel({
       onClose={onClose}
     >
       {canEdit && (
-        <div className="flex shrink-0 flex-col gap-2 border-b border-line-soft px-4 py-3">
+        <div className="flex shrink-0 flex-col gap-2 border-b border-line px-4 py-3">
           <SaveVersion workspaceId={workspaceId} documentId={documentId} knownIds={knownIds} />
           <p className="text-caption text-ink-muted">
             Keeps the latest {MAX_SAVED_VERSIONS} versions. Named ones are never removed.
@@ -96,7 +96,7 @@ export function VersionsPanel({
                   onSelect={() => onSelect(version.versionNumber)}
                   title={versionTitle(version)}
                   number={version.versionNumber}
-                  detail={`${versionAuthor(version)} · ${formatDateTime(version.createdAt)}`}
+                  detail={`${versionAuthor(version)}, ${formatDateTime(version.createdAt)}`}
                   tag={versionKindTags[version.kind]}
                 />
               </li>
@@ -138,13 +138,12 @@ function VersionRow({ selected, onSelect, title, detail, number, tag }: VersionR
       onClick={onSelect}
       className={cn(
         'flex w-full flex-col gap-0.5 rounded-field px-3 py-2 text-left transition-colors',
-        selected
-          ? 'bg-surface-soft ring-1 ring-line ring-inset'
-          : 'hover:bg-surface-soft/70',
+        // Teal: the version you are looking at.
+        selected ? 'bg-sky-wash ring-1 ring-sky-line ring-inset' : 'hover:bg-surface-mist',
       )}
     >
       <span className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-ui font-semibold text-ink-strong">
+        <span className="min-w-0 flex-1 truncate text-ui font-medium text-ink-strong">
           {title}
         </span>
         {tag && <Tag tone={tag.tone}>{tag.label}</Tag>}

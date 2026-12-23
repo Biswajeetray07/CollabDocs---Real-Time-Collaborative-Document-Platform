@@ -2,7 +2,7 @@ import { z } from "zod";
 import { NotificationEventType } from "../../generated/prisma/client.js";
 import { BadRequestError } from "../../errors/app.error.js";
 import { decodeNotificationCursor,encodeNotificationCursor,MAX_NOTIFICATION_CURSOR_LENGTH,type ValidatedNotificationCursor, } from "./notification.pagination.js";
-import { docAccessOverrideCreatedPayloadSchema, docAccessOverrideChangedPayloadSchema, docAccessOverrideRemovedPayloadSchema, workspaceRoleChangedPayloadSchema, workspaceInvitationReceivedPayloadSchema, type DocumentAccessOverrideCreatedPayload, type DocumentAccessOverrideChangedPayload, type DocumentAccessOverrideRemovedPayload, type WorkspaceRoleChangedPayload, type WorkspaceInvitationReceivedPayload, } from "./notification.payload.schema.js";
+import { docAccessOverrideCreatedPayloadSchema, docAccessOverrideChangedPayloadSchema, docAccessOverrideRemovedPayloadSchema, workspaceRoleChangedPayloadSchema, workspaceInvitationReceivedPayloadSchema, commentRepliedPayloadSchema, prdPayloadSchema, type DocumentAccessOverrideCreatedPayload, type DocumentAccessOverrideChangedPayload, type DocumentAccessOverrideRemovedPayload, type WorkspaceRoleChangedPayload, type WorkspaceInvitationReceivedPayload, type CommentRepliedPayload, } from "./notification.payload.schema.js";
 
 // Re-export payload schemas and types for backward compatibility
 export {
@@ -11,6 +11,7 @@ export {
   docAccessOverrideRemovedPayloadSchema,
   workspaceRoleChangedPayloadSchema,
   workspaceInvitationReceivedPayloadSchema,
+  commentRepliedPayloadSchema,
 };
 
 export type {
@@ -19,6 +20,7 @@ export type {
   DocumentAccessOverrideRemovedPayload,
   WorkspaceRoleChangedPayload,
   WorkspaceInvitationReceivedPayload,
+  CommentRepliedPayload,
 };
 
 // ─── Creation Input Schemas (Discriminated by eventType) ───────────────────
@@ -82,13 +84,49 @@ export const createWorkspaceInvitationReceivedInputSchema =
     })
     .strict();
 
+export const createCommentRepliedInputSchema = baseCreateNotificationInputSchema
+  .extend({
+    eventType: z.literal(NotificationEventType.COMMENT_REPLIED),
+    documentId: z.string().uuid("Document ID must be a valid UUID"),
+    data: commentRepliedPayloadSchema,
+  })
+  .strict();
+
+const createPrdInputSchema = baseCreateNotificationInputSchema.extend({
+  documentId: z.string().uuid("Document ID must be a valid UUID"),
+  data: prdPayloadSchema,
+});
+
+export const createPrdReviewRequestedInputSchema = createPrdInputSchema
+  .extend({ eventType: z.literal(NotificationEventType.PRD_REVIEW_REQUESTED) })
+  .strict();
+
+export const createPrdApprovedInputSchema = createPrdInputSchema
+  .extend({ eventType: z.literal(NotificationEventType.PRD_APPROVED) })
+  .strict();
+
+export const createBlogPublishRequestedInputSchema = createPrdInputSchema
+  .extend({ eventType: z.literal(NotificationEventType.BLOG_PUBLISH_REQUESTED) })
+  .strict();
+
+export const createBlogPublishedInputSchema = createPrdInputSchema
+  .extend({ eventType: z.literal(NotificationEventType.BLOG_PUBLISHED) })
+  .strict();
+
 export const createNotificationInputSchema = z.discriminatedUnion("eventType", [
   createDocAccessOverrideCreatedInputSchema,
   createDocAccessOverrideChangedInputSchema,
   createDocAccessOverrideRemovedInputSchema,
   createWorkspaceRoleChangedInputSchema,
   createWorkspaceInvitationReceivedInputSchema,
+  createCommentRepliedInputSchema,
+  createPrdReviewRequestedInputSchema,
+  createPrdApprovedInputSchema,
+  createBlogPublishRequestedInputSchema,
+  createBlogPublishedInputSchema,
 ]);
+
+export type CreateCommentRepliedInput = z.infer<typeof createCommentRepliedInputSchema>;
 
 export type CreateDocAccessOverrideCreatedInput = z.infer<
   typeof createDocAccessOverrideCreatedInputSchema

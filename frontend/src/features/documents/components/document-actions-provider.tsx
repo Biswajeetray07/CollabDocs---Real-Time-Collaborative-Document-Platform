@@ -8,8 +8,8 @@ import { useNavWorkspaceId } from '@/features/workspaces/last-workspace'
 import { workspaceQueryOptions } from '@/features/workspaces/queries'
 import { isApiError } from '@/lib/api/api-error'
 import { DocumentActionsContext, type DocumentActions } from '../document-actions-context'
+import { documentTypes } from '../document-types'
 import {
-  UNTITLED_DOCUMENT,
   forgetDocument,
   forgetFolder,
   useCreateDocument,
@@ -31,7 +31,7 @@ import {
   folderNameTaken,
   freeDocumentName,
 } from '../tree'
-import type { DocumentItem, Folder, TreeItem } from '../types'
+import type { DocumentItem, DocumentType, Folder, TreeItem } from '../types'
 import { MoveDialog } from './move-dialog'
 import { NameDialog } from './name-dialog'
 
@@ -78,17 +78,17 @@ export function DocumentActionsProvider({ children }: { children: ReactNode }) {
     if (!workspaceId) return null
 
     // "Untitled document", or "Untitled document 2"... when that name is taken in the folder.
-    const untitledName = (folderId: string | null) =>
+    const untitledName = (folderId: string | null, type: DocumentType) =>
       freeDocumentName(
         queryClient.getQueryData<DocumentItem[]>(documentKeys.documents(workspaceId)) ?? [],
         folderId,
-        UNTITLED_DOCUMENT,
+        documentTypes[type].untitled,
       )
 
     // An arrow function (not a hoisted declaration), so it keeps the workspaceId check above.
-    const createUntitled = async (folderId: string | null) => {
+    const createUntitled = async (folderId: string | null, type: DocumentType) => {
       try {
-        return await createDocumentAsync({ name: untitledName(folderId), folderId })
+        return await createDocumentAsync({ name: untitledName(folderId, type), folderId, type })
       } catch (error) {
         // Someone else took that name a moment ago: reload the list and pick the next one.
         if (!(isApiError(error) && error.status === 409)) throw error
@@ -96,7 +96,7 @@ export function DocumentActionsProvider({ children }: { children: ReactNode }) {
           queryKey: documentKeys.documents(workspaceId),
           exact: true,
         })
-        return createDocumentAsync({ name: untitledName(folderId), folderId })
+        return createDocumentAsync({ name: untitledName(folderId, type), folderId, type })
       }
     }
 
@@ -104,9 +104,9 @@ export function DocumentActionsProvider({ children }: { children: ReactNode }) {
       workspaceId,
       canEdit,
       creatingDocument,
-      createDocument: (folderId) => {
+      createDocument: (folderId, type = 'DOCUMENT') => {
         if (creatingDocument) return
-        createUntitled(folderId).then(
+        createUntitled(folderId, type).then(
           (document) => {
             const state: NewDocumentState = { justCreated: true }
             navigate(documentUrl(workspaceId, document.id), { state })

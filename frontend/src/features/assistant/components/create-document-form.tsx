@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { describeError } from '@/features/auth/form-errors'
-import { UNTITLED_DOCUMENT, useCreateDocument } from '@/features/documents/hooks'
+import { documentTypes } from '@/features/documents/document-types'
+import { useCreateDocument } from '@/features/documents/hooks'
 import { documentUrl } from '@/features/documents/paths'
 import { useWorkspaceTree } from '@/features/documents/queries'
 import { checkItemName, documentNameTaken, flattenFolders } from '@/features/documents/tree'
@@ -53,7 +54,7 @@ export function CreateDocumentForm({
   const headingIsName =
     heading !== null && (!proposedTitle || heading.toLowerCase() === proposedTitle.toLowerCase())
   const [name, setName] = useState(() =>
-    (proposedTitle ?? heading ?? UNTITLED_DOCUMENT).slice(0, 100),
+    (proposedTitle ?? heading ?? documentTypes.DOCUMENT.untitled).slice(0, 100),
   )
   const [folderId, setFolderId] = useState(ROOT)
   const [problem, setProblem] = useState<string | null>(null)
@@ -93,7 +94,7 @@ export function CreateDocumentForm({
       onSubmit={(event) => void handleSubmit(event)}
       noValidate
       aria-label="Create a document from this answer"
-      className="flex flex-col gap-3 rounded-card bg-surface-soft p-3 ring-1 ring-line-soft ring-inset"
+      className="flex flex-col gap-3 rounded-card bg-surface-mist p-3 ring-1 ring-line ring-inset"
     >
       <div className="flex flex-col gap-1.5">
         <label htmlFor={`${formId}-name`} className="text-caption font-medium text-ink-strong">

@@ -337,7 +337,9 @@ export class WorkspaceChatRepository {
    * Counts unread messages newer than (lastReadAt, lastReadMessageId).
    * Excludes messages sent by the current user and soft-deleted messages.
    * Includes messages whose sender account was deleted (senderId is null).
-   * If both cursor fields are null, counts all non-deleted messages from other users.
+   * Messages from before the user joined (joinedAt) never count: they can be read, but they
+   * are not news.
+   * If both cursor fields are null, counts every such message since the user joined.
    * Throws an error if read state is partially populated.
    */
   async countUnreadMessages(
@@ -345,6 +347,7 @@ export class WorkspaceChatRepository {
     userId: string,
     lastReadAt: Date | null,
     lastReadMessageId: string | null,
+    joinedAt: Date,
     client: Prisma.TransactionClient | typeof prisma = prisma,
   ): Promise<number> {
     // Invariant check: both must be null OR both must be populated
@@ -360,6 +363,7 @@ export class WorkspaceChatRepository {
       where: {
         chatId,
         deletedAt: null, // Exclude soft-deleted messages
+        createdAt: { gte: joinedAt },
         OR: [
           { senderId: null }, // Include messages from deleted user accounts
           { senderId: { not: userId } }, // Exclude messages sent by the actor

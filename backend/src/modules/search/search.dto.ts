@@ -1,3 +1,4 @@
+import type { DocumentType } from "../../generated/prisma/client.js";
 import type { DocumentSearchRow, FolderSearchRow } from "./search.repository.js";
 
 export type SearchMatchField = "name" | "content";
@@ -5,6 +6,7 @@ export type SearchMatchField = "name" | "content";
 export interface DocumentSearchResultDTO {
   id: string;
   name: string;
+  type: DocumentType;
   workspaceId: string;
   workspaceName: string;
   folderId: string | null;
@@ -47,6 +49,7 @@ export function toDocumentSearchResultDTO(row: DocumentSearchRow): DocumentSearc
   return {
     id: row.id,
     name: row.name,
+    type: row.type,
     workspaceId: row.workspaceId,
     workspaceName: row.workspaceName,
     folderId: row.folderId,

@@ -7,7 +7,7 @@ const AssistantChatPanel = lazy(() => import('./assistant-chat-panel'))
 /**
  * Mounted by the workspace layout: the assistant in the side panel. Once opened it stays
  * mounted while another panel is in front, so a half-written question and an answer on its way
- * are kept. The conversation itself lives per workspace for the session (chat-store.ts).
+ * are kept. The conversations themselves live in chat-store.ts, which saves them.
  */
 export function WorkspaceAssistant({ workspaceId }: { workspaceId: string }) {
   const { panel, openPanel } = usePanels()

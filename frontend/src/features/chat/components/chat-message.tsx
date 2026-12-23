@@ -40,7 +40,7 @@ export function ChatMessageRow({
             <time
               dateTime={message.createdAt}
               title={formatDateTime(message.createdAt)}
-              className="shrink-0 font-mono text-micro text-ink-faint"
+              className="shrink-0 text-caption text-ink-faint"
             >
               {formatTime(message.createdAt)}
             </time>
@@ -80,9 +80,9 @@ export function ChatMessageRow({
           {message.document && (
             <Link
               to={`/w/${workspaceId}/d/${message.document.id}`}
-              className="mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-chip bg-surface-soft px-2 py-1 text-caption font-medium text-ink ring-1 ring-line-soft ring-inset transition-colors hover:text-ink-strong hover:ring-line"
+              className="mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-chip bg-sky-wash px-2 py-1 text-caption font-medium text-sky-deep ring-1 ring-sky-line ring-inset transition-colors hover:ring-sky"
             >
-              <DocumentIcon className="size-3.5 shrink-0 text-ink-muted" />
+              <DocumentIcon className="size-3.5 shrink-0" />
               <span className="truncate">{message.document.name}</span>
             </Link>
           )}
@@ -120,7 +120,7 @@ export function MessageFrame({
       </div>
       {actions && (
         // Shown on hover or keyboard focus with a mouse; always on touch screens.
-        <div className="absolute top-0.5 right-1 flex gap-0.5 rounded-field bg-canvas p-0.5 shadow-button ring-1 ring-line-soft ring-inset pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100">
+        <div className="absolute top-0.5 right-1 flex gap-0.5 rounded-field bg-canvas p-0.5 shadow-stock pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100">
           {actions}
         </div>
       )}

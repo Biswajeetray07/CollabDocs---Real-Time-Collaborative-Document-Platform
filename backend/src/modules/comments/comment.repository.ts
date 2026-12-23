@@ -6,11 +6,61 @@ import {
   type ValidatedCommentCursor,
 } from "./comment.pagination.js";
 
+/** Public fields of a person shown with a comment (never the password hash). */
+const PERSON_SELECT = { select: { id: true, name: true, email: true } } as const;
+
+/** Who wrote the comment, and who resolved it (conversations only). */
+const PEOPLE_INCLUDE = {
+  author: PERSON_SELECT,
+  resolvedBy: PERSON_SELECT,
+} as const;
+
+/** Oldest first: a conversation reads top to bottom. */
+const OLDEST_FIRST: Prisma.CommentOrderByWithRelationInput[] = [
+  { createdAt: "asc" },
+  { id: "asc" },
+];
+
+/**
+ * Most replies one conversation can have. Creating more is refused, so listing them all stays
+ * bounded.
+ */
+export const MAX_REPLIES_PER_THREAD = 200;
+
+/** Most open conversations returned for one document (the rest: `hasMore`). */
+export const MAX_OPEN_THREADS = 500;
+
+const THREAD_INCLUDE = {
+  ...PEOPLE_INCLUDE,
+  replies: {
+    include: PEOPLE_INCLUDE,
+    orderBy: OLDEST_FIRST,
+    take: MAX_REPLIES_PER_THREAD,
+  },
+} satisfies Prisma.CommentInclude;
+
+/** A comment with its author (and resolver), as every write and listing returns it. */
+export type CommentWithAuthor = Prisma.CommentGetPayload<{ include: typeof PEOPLE_INCLUDE }>;
+
+/** A conversation's first comment with its replies, oldest first. */
+export type CommentThreadRecord = Prisma.CommentGetPayload<{ include: typeof THREAD_INCLUDE }>;
+
 export interface CreateCommentData {
   content: string;
   authorId: string;
   targetType: CommentTargetType;
   targetId: string;
+  /** Line or selection comments only. */
+  anchor?: { start: string; end: string };
+  quote?: string;
+  /** Replies only. */
+  parentId?: string;
+}
+
+export interface ThreadPage {
+  items: CommentThreadRecord[];
+  hasMore: boolean;
+  nextCursor: ValidatedCommentCursor | null;
 }
 
 export interface FindCommentPageOptions {
@@ -19,7 +69,7 @@ export interface FindCommentPageOptions {
 }
 
 export interface CommentPage {
-  items: Comment[];
+  items: CommentWithAuthor[];
   hasMore: boolean;
   nextCursor: ValidatedCommentCursor | null;
 }
@@ -28,15 +78,97 @@ export class CommentRepository {
   async create(
     data: CreateCommentData,
     client: Prisma.TransactionClient | typeof prisma = prisma,
-  ): Promise<Comment> {
+  ): Promise<CommentWithAuthor> {
     return client.comment.create({
       data: {
         content: data.content,
         authorId: data.authorId,
         targetType: data.targetType,
         targetId: data.targetId,
+        ...(data.anchor ? { anchor: data.anchor, quote: data.quote ?? null } : {}),
+        ...(data.parentId ? { parentId: data.parentId } : {}),
       },
+      include: PEOPLE_INCLUDE,
     });
+  }
+
+  /**
+   * Every open conversation of a target (first comments that are not resolved), oldest first,
+   * each with its replies. Bounded: at most MAX_OPEN_THREADS (`hasMore` when there are more).
+   */
+  async findOpenThreads(
+    targetType: CommentTargetType,
+    targetId: string,
+    client: Prisma.TransactionClient | typeof prisma = prisma,
+  ): Promise<{ items: CommentThreadRecord[]; hasMore: boolean }> {
+    const records = await client.comment.findMany({
+      where: { targetType, targetId, parentId: null, resolvedAt: null },
+      orderBy: OLDEST_FIRST,
+      take: MAX_OPEN_THREADS + 1,
+      include: THREAD_INCLUDE,
+    });
+    const hasMore = records.length > MAX_OPEN_THREADS;
+    return { items: hasMore ? records.slice(0, MAX_OPEN_THREADS) : records, hasMore };
+  }
+
+  /**
+   * One page of a target's resolved conversations with their replies, newest conversation
+   * first. Same keyset rules as findPageByTarget, applied to first comments only.
+   */
+  async findResolvedThreadsPage(
+    targetType: CommentTargetType,
+    targetId: string,
+    options: FindCommentPageOptions = {},
+    client: Prisma.TransactionClient | typeof prisma = prisma,
+  ): Promise<ThreadPage> {
+    const limit = clampLimit(options.limit);
+    const cursor = options.cursor ?? null;
+
+    const records = await client.comment.findMany({
+      where: {
+        targetType,
+        targetId,
+        parentId: null,
+        resolvedAt: { not: null },
+        ...(cursor ? keysetBefore(cursor) : {}),
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: limit + 1,
+      include: THREAD_INCLUDE,
+    });
+
+    return toPage(records, limit);
+  }
+
+  /** How many replies a conversation has (to enforce MAX_REPLIES_PER_THREAD). */
+  async countReplies(
+    parentId: string,
+    client: Prisma.TransactionClient | typeof prisma = prisma,
+  ): Promise<number> {
+    return client.comment.count({ where: { parentId } });
+  }
+
+  /** Resolves (resolverId) or reopens (null) a conversation. Leaves editedAt alone. */
+  async setResolved(
+    id: string,
+    resolverId: string | null,
+    client: Prisma.TransactionClient | typeof prisma = prisma,
+  ): Promise<CommentWithAuthor> {
+    return client.comment.update({
+      where: { id },
+      data: resolverId
+        ? { resolvedAt: new Date(), resolvedById: resolverId }
+        : { resolvedAt: null, resolvedById: null },
+      include: PEOPLE_INCLUDE,
+    });
+  }
+
+  /** One comment with its author and resolver (for answers that change nothing). */
+  async findByIdWithPeople(
+    id: string,
+    client: Prisma.TransactionClient | typeof prisma = prisma,
+  ): Promise<CommentWithAuthor | null> {
+    return client.comment.findUnique({ where: { id }, include: PEOPLE_INCLUDE });
   }
 
   /**
@@ -57,42 +189,21 @@ export class CommentRepository {
     options: FindCommentPageOptions = {},
     client: Prisma.TransactionClient | typeof prisma = prisma,
   ): Promise<CommentPage> {
-    const rawLimit =
-      typeof options.limit === "number" && Number.isFinite(options.limit)
-        ? Math.trunc(options.limit)
-        : DEFAULT_COMMENTS_LIMIT;
-    const limit = Math.min(Math.max(rawLimit, 1), MAX_COMMENTS_LIMIT);
+    const limit = clampLimit(options.limit);
     const cursor = options.cursor ?? null;
 
     const records = await client.comment.findMany({
       where: {
         targetType,
         targetId,
-        ...(cursor
-          ? {
-              OR: [
-                { createdAt: { lt: cursor.createdAt } },
-                { createdAt: cursor.createdAt, id: { lt: cursor.id } },
-              ],
-            }
-          : {}),
+        ...(cursor ? keysetBefore(cursor) : {}),
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: limit + 1,
+      include: PEOPLE_INCLUDE,
     });
 
-    const hasMore = records.length > limit;
-    const items = hasMore ? records.slice(0, limit) : records;
-    const lastItem = items.length > 0 ? items[items.length - 1] : null;
-
-    return {
-      items,
-      hasMore,
-      nextCursor:
-        hasMore && lastItem
-          ? { createdAt: lastItem.createdAt, id: lastItem.id }
-          : null,
-    };
+    return toPage(records, limit);
   }
 
   async findById(
@@ -108,10 +219,11 @@ export class CommentRepository {
     id: string,
     content: string,
     client: Prisma.TransactionClient | typeof prisma = prisma,
-  ): Promise<Comment> {
+  ): Promise<CommentWithAuthor> {
     return client.comment.update({
       where: { id },
-      data: { content },
+      data: { content, editedAt: new Date() },
+      include: PEOPLE_INCLUDE,
     });
   }
 
@@ -182,6 +294,37 @@ export class CommentRepository {
         )
     `;
   }
+}
+
+/** Never unbounded: the default page size, clamped to 1–MAX_COMMENTS_LIMIT for direct callers. */
+function clampLimit(requested: number | undefined): number {
+  const raw =
+    typeof requested === "number" && Number.isFinite(requested)
+      ? Math.trunc(requested)
+      : DEFAULT_COMMENTS_LIMIT;
+  return Math.min(Math.max(raw, 1), MAX_COMMENTS_LIMIT);
+}
+
+/** Keyset predicate for "after this position" in (createdAt DESC, id DESC) order. */
+function keysetBefore(cursor: ValidatedCommentCursor) {
+  return {
+    OR: [
+      { createdAt: { lt: cursor.createdAt } },
+      { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+    ],
+  };
+}
+
+/** limit + 1 rows in: the page, whether more exist, and the cursor of the last RETURNED row. */
+function toPage<T extends { createdAt: Date; id: string }>(records: T[], limit: number) {
+  const hasMore = records.length > limit;
+  const items = hasMore ? records.slice(0, limit) : records;
+  const lastItem = items.length > 0 ? items[items.length - 1] : null;
+  return {
+    items,
+    hasMore,
+    nextCursor: hasMore && lastItem ? { createdAt: lastItem.createdAt, id: lastItem.id } : null,
+  };
 }
 
 export const commentRepository = new CommentRepository();

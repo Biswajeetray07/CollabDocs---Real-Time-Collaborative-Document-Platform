@@ -1,7 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
+  createDocumentSchema,
   listSharedWithMeQuerySchema,
   listDocumentsQuerySchema,
+  updateDocumentSchema,
 } from "./document.validator.js";
 import {
   toSharedWithMeItemDTO,
@@ -10,6 +12,30 @@ import {
   type RawSharedWithMeRecord,
 } from "./document.dto.js";
 import { DocumentRole } from "../../generated/prisma/client.js";
+
+describe("document type", () => {
+  it.each(["DOCUMENT", "ROADMAP", "PRD", "RESEARCH_PAPER", "RESUME", "BLOG_POST"])(
+    "a document can be created as %s",
+    (type) => {
+      expect(createDocumentSchema.parse({ name: "Plan", type })).toEqual({ name: "Plan", type });
+    },
+  );
+
+  it("is optional when creating", () => {
+    expect(createDocumentSchema.parse({ name: "Plan" })).toEqual({ name: "Plan" });
+  });
+
+  it.each(["roadmap", "SPREADSHEET", "", null])("rejects %s", (type) => {
+    const result = createDocumentSchema.safeParse({ name: "Plan", type });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.message).toBe("Invalid document type");
+  });
+
+  it("cannot be changed by a rename", () => {
+    expect(updateDocumentSchema.safeParse({ name: "Plan", type: "PRD" }).success).toBe(false);
+  });
+});
 
 describe("Shared With Me Query Validator", () => {
   it("applies default query values when no parameters are provided", () => {
@@ -230,6 +256,7 @@ describe("Shared With Me DTO Mappings", () => {
       id: "doc-uuid-100",
       workspaceId: "workspace-uuid-10",
       name: "Q4 Roadmap",
+      type: "ROADMAP",
       updatedAt: new Date("2026-10-25T15:45:00.000Z"),
       createdBy: {
         id: "owner-uuid-400",
@@ -251,6 +278,7 @@ describe("Shared With Me DTO Mappings", () => {
       documentId: "doc-uuid-100",
       workspaceId: "workspace-uuid-10",
       name: "Q4 Roadmap",
+      type: "ROADMAP",
       owner: {
         id: "owner-uuid-400",
         name: "Alice Owner",

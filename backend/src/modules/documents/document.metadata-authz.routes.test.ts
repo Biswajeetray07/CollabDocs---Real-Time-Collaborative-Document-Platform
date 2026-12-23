@@ -24,6 +24,8 @@ vi.mock("./document.repository.js", () => ({
   DocumentRepository: vi.fn(),
   documentRepository: {
     findById: vi.fn(),
+    // Unset: resolves undefined, i.e. the name is free in that location
+    findByNameInLocation: vi.fn(),
     update: vi.fn(),
     moveDocument: vi.fn(),
     delete: vi.fn(),

@@ -234,7 +234,7 @@ export class WorkspaceChatService {
     workspaceId: string,
     actorUserId: string,
   ): Promise<WorkspaceChatUnreadDTO> {
-    await this.requireMembership(workspaceId, actorUserId);
+    const membership = await this.requireMembership(workspaceId, actorUserId);
     const chat = await this.chatRepo.getOrCreateChat(workspaceId);
 
     const readState = await this.chatRepo.findReadState(chat.id, actorUserId);
@@ -247,6 +247,7 @@ export class WorkspaceChatService {
       actorUserId,
       lastReadAt,
       lastReadMessageId,
+      membership.createdAt,
     );
 
     return toWorkspaceChatUnreadDTO(chat.id, unreadCount);

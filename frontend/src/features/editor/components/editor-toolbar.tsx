@@ -5,20 +5,40 @@ import {
   CodeBlockIcon,
   DividerIcon,
   LinkIcon,
+  OpenLinkIcon,
   OrderedListIcon,
   QuoteIcon,
   RedoIcon,
+  TableIcon,
   TaskListIcon,
   UndoIcon,
 } from '@/components/icons'
+import { Menu, MenuItem, MenuSeparator } from '@/components/ui/menu'
+import type { DocumentType } from '@/features/documents/types'
 import { cn } from '@/lib/cn'
+import { openableUrl } from '../clean-url'
+import { captionTable } from '../paper-extensions'
+import { addRequirement } from '../requirement-list'
+import { addResumeEntry } from '../resume-entry'
 import { LinkDialog } from './link-dialog'
 
 const MOD =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘' : 'Ctrl'
 
-/** Formatting buttons. Each shows its state at the cursor and its keyboard shortcut. */
-export function EditorToolbar({ editor }: { editor: Editor }) {
+interface EditorToolbarProps {
+  editor: Editor
+  type: DocumentType
+  /** Research papers: cites a source at the cursor, or changes the selected citation. */
+  onCite: () => void
+  /** Research papers: writes a formula at the cursor, or changes the selected one. */
+  onMath: () => void
+}
+
+/**
+ * Formatting buttons, and what only this type of document has. Each shows its state at the
+ * cursor and its keyboard shortcut.
+ */
+export function EditorToolbar({ editor, type, onCite, onMath }: EditorToolbarProps) {
   const [linkOpen, setLinkOpen] = useState(false)
 
   // Re-renders only when one of these values changes, not on every keystroke.
@@ -40,12 +60,19 @@ export function EditorToolbar({ editor }: { editor: Editor }) {
       blockquote: e.isActive('blockquote'),
       codeBlock: e.isActive('codeBlock'),
       link: e.isActive('link'),
+      table: e.isActive('table'),
       canUndo: e.can().undo(),
       canRedo: e.can().redo(),
     }),
   })
 
   const chain = () => editor.chain().focus()
+
+  // Clicking a link while editing only places the cursor in it.
+  function openLink() {
+    const url = openableUrl(String(editor.getAttributes('link').href ?? ''))
+    if (url) window.open(url, '_blank', 'noopener,noreferrer')
+  }
 
   function applyLink(url: string | null) {
     setLinkOpen(false)
@@ -77,7 +104,7 @@ export function EditorToolbar({ editor }: { editor: Editor }) {
           active={state.h1}
           onClick={() => chain().toggleHeading({ level: 1 }).run()}
         >
-          <span className="font-mono text-caption">H1</span>
+          <span className="text-small font-semibold">H1</span>
         </ToolButton>
         <ToolButton
           label="Heading 2"
@@ -85,7 +112,7 @@ export function EditorToolbar({ editor }: { editor: Editor }) {
           active={state.h2}
           onClick={() => chain().toggleHeading({ level: 2 }).run()}
         >
-          <span className="font-mono text-caption">H2</span>
+          <span className="text-small font-semibold">H2</span>
         </ToolButton>
         <ToolButton
           label="Heading 3"
@@ -93,7 +120,7 @@ export function EditorToolbar({ editor }: { editor: Editor }) {
           active={state.h3}
           onClick={() => chain().toggleHeading({ level: 3 }).run()}
         >
-          <span className="font-mono text-caption">H3</span>
+          <span className="text-small font-semibold">H3</span>
         </ToolButton>
       </Group>
 
@@ -112,7 +139,7 @@ export function EditorToolbar({ editor }: { editor: Editor }) {
           active={state.italic}
           onClick={() => chain().toggleItalic().run()}
         >
-          <span className="font-display italic">I</span>
+          <span className="font-medium italic">I</span>
         </ToolButton>
         <ToolButton
           label="Underline"
@@ -145,6 +172,11 @@ export function EditorToolbar({ editor }: { editor: Editor }) {
         >
           <LinkIcon className="size-4" />
         </ToolButton>
+        {state.link && (
+          <ToolButton label="Open link in a new tab" onClick={openLink}>
+            <OpenLinkIcon className="size-4" />
+          </ToolButton>
+        )}
       </Group>
 
       <Group>
@@ -191,7 +223,76 @@ export function EditorToolbar({ editor }: { editor: Editor }) {
         <ToolButton label="Divider" onClick={() => chain().setHorizontalRule().run()}>
           <DividerIcon className="size-4" />
         </ToolButton>
+        {/* Outside a table it adds one; inside, it changes that table. */}
+        {state.table ? (
+          <Menu
+            label="Table"
+            align="start"
+            triggerClassName={toolButtonStyles(true)}
+            trigger={<TableIcon className="size-4" />}
+          >
+            {type === 'RESEARCH_PAPER' && (
+              <MenuItem onSelect={() => captionTable(editor)}>Caption</MenuItem>
+            )}
+            <MenuItem onSelect={() => chain().addRowBefore().run()}>Add row above</MenuItem>
+            <MenuItem onSelect={() => chain().addRowAfter().run()}>Add row below</MenuItem>
+            <MenuItem onSelect={() => chain().addColumnBefore().run()}>Add column left</MenuItem>
+            <MenuItem onSelect={() => chain().addColumnAfter().run()}>Add column right</MenuItem>
+            <MenuItem onSelect={() => chain().toggleHeaderRow().run()}>
+              Header row on or off
+            </MenuItem>
+            <MenuSeparator />
+            <MenuItem onSelect={() => chain().deleteRow().run()}>Delete row</MenuItem>
+            <MenuItem onSelect={() => chain().deleteColumn().run()}>Delete column</MenuItem>
+            <MenuItem tone="danger" onSelect={() => chain().deleteTable().run()}>
+              Delete table
+            </MenuItem>
+          </Menu>
+        ) : (
+          <ToolButton
+            label="Table"
+            onClick={() => {
+              chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+              // Every table of a paper has a caption; Enter goes on into the table.
+              if (type === 'RESEARCH_PAPER') captionTable(editor)
+            }}
+          >
+            <TableIcon className="size-4" />
+          </ToolButton>
+        )}
       </Group>
+
+      {type === 'PRD' && (
+        <Group>
+          <ToolButton label="Add requirement" onClick={() => addRequirement(editor)}>
+            <span className="text-small">+ Requirement</span>
+          </ToolButton>
+        </Group>
+      )}
+
+      {type === 'RESEARCH_PAPER' && (
+        <Group>
+          <ToolButton
+            label="Cite a source"
+            shortcut="@"
+            disabled={state.codeBlock}
+            onClick={onCite}
+          >
+            <span className="text-small font-medium">[1]</span>
+          </ToolButton>
+          <ToolButton label="Equation" shortcut="$$" disabled={state.codeBlock} onClick={onMath}>
+            <span>∑</span>
+          </ToolButton>
+        </Group>
+      )}
+
+      {type === 'RESUME' && (
+        <Group>
+          <ToolButton label="Add a job, degree or project" onClick={() => addResumeEntry(editor)}>
+            <span className="text-small">+ Entry</span>
+          </ToolButton>
+        </Group>
+      )}
 
       <Group last>
         <ToolButton
@@ -225,10 +326,21 @@ export function EditorToolbar({ editor }: { editor: Editor }) {
 function Group({ children, last = false }: { children: ReactNode; last?: boolean }) {
   return (
     <div
-      className={cn('flex items-center gap-0.5', !last && 'mr-1 border-r border-line-soft pr-1')}
+      className={cn('flex items-center gap-0.5', !last && 'mr-1 border-r border-line pr-1')}
     >
       {children}
     </div>
+  )
+}
+
+function toolButtonStyles(active = false) {
+  return cn(
+    'flex h-8 min-w-8 items-center justify-center rounded-chip px-1.5 text-ui transition-colors',
+    'disabled:pointer-events-none disabled:opacity-40',
+    // Teal for what is on at the cursor.
+    active
+      ? 'bg-sky-wash text-sky-deep'
+      : 'text-ink-muted hover:bg-ink-strong/6 hover:text-ink-strong',
   )
 }
 
@@ -253,13 +365,7 @@ function ToolButton({ label, shortcut, active, disabled, onClick, children }: To
       // Keep the text selection: the click must not move focus out of the editor.
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
-      className={cn(
-        'flex h-8 min-w-8 items-center justify-center rounded-chip px-1.5 text-ui transition-colors',
-        'disabled:pointer-events-none disabled:opacity-40',
-        active
-          ? 'bg-grey-wash text-ink-strong'
-          : 'text-ink-muted hover:bg-surface-soft hover:text-ink-strong',
-      )}
+      className={toolButtonStyles(active)}
     >
       {children}
     </button>

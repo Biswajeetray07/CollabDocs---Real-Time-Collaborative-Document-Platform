@@ -1,4 +1,10 @@
+/* The roadmap board's library (React Flow, layer "xyflow") sits below our utility classes, so
+   ours win wherever they meet. Must come first: the first mention of a layer sets its place. */
+@layer theme, base, components, xyflow, utilities;
 @import "tailwindcss";
+@import "./features/paper/paper.css";
+@import "./features/resume/resume.css";
+@import "./features/landing/landing.css";
 
 /*
  * CollabDocs design tokens.
@@ -8,6 +14,10 @@
  * scales are switched off on purpose, so screens can only use these tokens and stay
  * consistent as the app grows. Light mode only for now: a dark theme can later redefine the
  * same variables.
+ *
+ * The look: white paper on a pale desk, in daylight from the left. Teal green is what you can
+ * act on (the main action, focus, selection, links); coral is the brand's warm mark (the logo,
+ * what is new, what was settled). Everything else stays near white, so the page is the thing.
  */
 @theme {
   /* ── Colours ─────────────────────────────────────────────────────────── */
@@ -15,59 +25,82 @@
   --color-white: #ffffff;
   --color-black: #000000;
 
-  /* Surfaces */
+  /* Surfaces: the white sheet (documents, cards, panels), two steps of paper, then the desk */
   --color-canvas: #ffffff;
-  --color-surface-soft: #f7f7f8;
-  --color-surface-mist: #f3f6f6;
+  --color-surface-mist: oklch(98.4% 0.003 190);
+  --color-surface-soft: oklch(95.3% 0.005 190);
+  --color-desk: oklch(96.8% 0.004 190);
+  --color-desk-lit: oklch(98.4% 0.003 190);
 
   /* Lines (faint edges instead of borders) */
-  --color-line-soft: #efeff0;
-  --color-line: #e4e4e6;
-  --color-line-strong: #d6d7da;
+  --color-line-soft: oklch(93% 0.005 190);
+  --color-line: oklch(89% 0.006 190);
+  --color-line-strong: oklch(83% 0.008 190);
 
-  /* Text */
-  --color-ink-strong: #151516;
-  --color-ink: #3a3b3d;
-  --color-ink-muted: #63656a;
-  --color-ink-faint: #7f838a;
+  /* Text: a cool near-black, never pure black */
+  --color-ink-strong: oklch(21% 0.015 200);
+  --color-ink: oklch(30% 0.014 200);
+  --color-ink-muted: oklch(47% 0.012 200);
+  --color-ink-faint: oklch(52% 0.011 200);
 
-  /* Main action: the black pill */
-  --color-primary: #111112;
-  --color-primary-hover: #2c2d30;
+  /* Main action: deep teal green */
+  --color-primary: oklch(37% 0.07 185);
+  --color-primary-hover: oklch(43% 0.08 185);
   --color-on-primary: #ffffff;
 
-  /* Accents: a pale wash for fills, a deep shade for text on the wash, a line for edges */
-  --color-cyan: #14b8c8;
-  --color-cyan-wash: #e8fafb;
-  --color-cyan-line: #a5e4ea;
-  --color-cyan-deep: #075c64;
+  /*
+   * Accents: a pale wash for fills, a deep shade for text on the wash, a line for edges.
+   * "sky" is the interface's own accent, teal green: focus, selection, links.
+   * "brand" is coral: the logo, counts of what is new, what was approved or published.
+   * "coral" is kept for danger and errors, and is a redder, deeper shade than the brand's.
+   * "cyan" is success: done, live, saved.
+   */
+  --color-sky: oklch(58% 0.105 185);
+  --color-sky-wash: oklch(96.5% 0.022 185);
+  --color-sky-line: oklch(85% 0.06 185);
+  --color-sky-deep: oklch(38% 0.075 187);
 
-  --color-amber: #e3a008;
-  --color-amber-wash: #fff6dd;
-  --color-amber-line: #f3d68e;
-  --color-amber-deep: #6b3f00;
+  --color-brand: oklch(68% 0.165 32);
+  --color-brand-wash: oklch(96.5% 0.022 35);
+  --color-brand-deep: oklch(52% 0.16 30);
 
-  --color-coral: #ea4c62;
-  --color-coral-wash: #ffeff1;
-  --color-coral-line: #f5b5bf;
-  --color-coral-deep: #8a1630;
+  --color-coral: oklch(55% 0.2 22);
+  --color-coral-wash: oklch(96% 0.02 15);
+  --color-coral-line: oklch(85% 0.07 15);
+  --color-coral-deep: oklch(42% 0.16 22);
 
-  --color-sky: #0b9de3;
-  --color-sky-wash: #e9f7fe;
-  --color-sky-line: #92d5f7;
-  --color-sky-deep: #005a89;
+  --color-cyan: oklch(62% 0.14 152);
+  --color-cyan-wash: oklch(96% 0.035 152);
+  --color-cyan-line: oklch(84% 0.085 152);
+  --color-cyan-deep: oklch(37% 0.095 152);
 
-  --color-grey-wash: #f0f0f2;
-  --color-grey-deep: #575c66;
+  --color-amber: oklch(76% 0.14 80);
+  --color-amber-wash: oklch(96% 0.04 90);
+  --color-amber-line: oklch(87% 0.09 88);
+  --color-amber-deep: oklch(40% 0.08 70);
+
+  /* Only for text the assistant suggests adding (the pair of coral for removing) */
+  --color-green-wash: oklch(96% 0.035 152);
+  --color-green-line: oklch(82% 0.09 152);
+  --color-green-deep: oklch(37% 0.095 152);
+
+  --color-grey-wash: oklch(94.5% 0.004 190);
+  --color-grey-deep: oklch(40% 0.012 200);
 
   /* ── Fonts ───────────────────────────────────────────────────────────── */
   --font-*: initial;
-  --font-sans: "Inter", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
-  --font-display: "Sora", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Switzer", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Cabinet Grotesk", "Switzer", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   /* ── Text sizes (app scale, not marketing scale) ─────────────────────── */
   --text-*: initial;
+  --text-giant: clamp(3rem, 6.4vw, 5.5rem); /* the public home page's headline */
+  --text-giant--line-height: 1;
+  --text-giant--letter-spacing: -0.03em;
+  --text-hero: 2.75rem; /* 44px: the title of a published post */
+  --text-hero--line-height: 1.08;
+  --text-hero--letter-spacing: -0.02em;
   --text-display: 2rem; /* 32px: auth page headings */
   --text-display--line-height: 1.15;
   --text-display--letter-spacing: -0.015em;
@@ -86,22 +119,36 @@
   --text-ui--line-height: 1.5;
   --text-small: 0.8125rem; /* 13px: secondary text */
   --text-small--line-height: 1.5;
-  --text-caption: 0.75rem; /* 12px: captions, mono labels */
+  --text-caption: 0.8125rem; /* 13px: captions and labels */
   --text-caption--line-height: 1.4;
-  --text-micro: 0.6875rem; /* 11px: tags */
+  --text-micro: 0.75rem; /* 12px: tags and counters only */
   --text-micro--line-height: 1.45;
 
-  /* ── Radii ───────────────────────────────────────────────────────────── */
-  --radius-chip: 6px;
-  --radius-field: 8px;
-  --radius-card: 12px;
-  --radius-panel: 16px;
-  --radius-dialog: 18px;
+  /* ── Radii: the soft corners of cut paper ────────────────────────────── */
+  --radius-chip: 5px;
+  --radius-field: 6px;
+  --radius-card: 8px;
+  --radius-panel: 10px;
+  --radius-dialog: 12px;
 
-  /* ── Shadows: none on cards; only floating things get one ────────────── */
-  --shadow-button: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 6px 14px -8px rgb(0 0 0 / 0.45);
-  --shadow-popover: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -8px rgb(0 0 0 / 0.16);
-  --shadow-dialog: 0 2px 6px rgb(0 0 0 / 0.05), 0 24px 64px -24px rgb(0 0 0 / 0.3);
+  /*
+   * ── Shadows ─────────────────────────────────────────────────────────────
+   * One light, from the left: paper has a lit edge on top, a shaded one below, and casts to
+   * the right. "stock" is a piece of paper (a button, a card), "sheet" a whole document.
+   */
+  --shadow-button: 3px 3px 6px -4px oklch(30% 0.05 190 / 0.5);
+  /* The edge of a piece of paper lying flat: what you are on, in the navigation. */
+  --shadow-edge:
+    inset 0 -1px 0 oklch(28% 0.03 210 / 0.06), 0 0 0 0.5px oklch(28% 0.03 210 / 0.26),
+    0 1px 0 oklch(28% 0.03 210 / 0.1);
+  --shadow-stock:
+    inset 0 -1px 0 oklch(28% 0.03 210 / 0.06), 0 0 0 0.5px oklch(28% 0.03 210 / 0.26),
+    0 1px 0 oklch(28% 0.03 210 / 0.1), 3px 3px 6px -4px oklch(28% 0.03 210 / 0.28);
+  --shadow-sheet:
+    0 0 0 0.5px oklch(28% 0.03 210 / 0.22), 0 1px 0 oklch(28% 0.03 210 / 0.1),
+    14px 16px 30px -18px oklch(28% 0.03 210 / 0.3);
+  --shadow-popover: 0 0 0 0.5px oklch(28% 0.03 210 / 0.2), 6px 8px 24px -8px oklch(28% 0.03 210 / 0.26);
+  --shadow-dialog: 0 0 0 0.5px oklch(28% 0.03 210 / 0.2), 16px 24px 60px -20px oklch(28% 0.03 210 / 0.4);
 
   /* ── Motion ──────────────────────────────────────────────────────────── */
   --animate-fade-in: fade-in 160ms ease-out;
@@ -128,16 +175,10 @@
   }
 }
 
-/* A sheet of faintly ruled paper, used behind the auth pages. */
-@utility ruled-paper {
-  background-color: var(--color-canvas);
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0,
-    transparent 39px,
-    var(--color-line-soft) 39px,
-    var(--color-line-soft) 40px
-  );
+/* The desk the app's pages lie on, in daylight from the left. */
+@utility desk {
+  background-color: var(--color-desk);
+  background-image: radial-gradient(80% 110% at 0% 20%, var(--color-desk-lit), transparent 62%);
 }
 
 /*
@@ -159,6 +200,15 @@
     margin-top: 0.75em;
   }
 
+  /* Blog posts, written and previewed: larger text, made for reading. */
+  .article-text .doc-prose {
+    font-size: 1.125rem;
+  }
+  /* A heading jumped to from the outline stops below the bars at the top. */
+  :is(.article-text, .paper-text) .doc-prose :is(h1, h2, h3) {
+    scroll-margin-top: 10rem;
+  }
+
   .doc-prose h1,
   .doc-prose h2,
   .doc-prose h3 {
@@ -177,6 +227,12 @@
   .doc-prose h3 {
     font-size: var(--text-subheading);
   }
+  .article-text .doc-prose h2 {
+    font-size: 1.5rem;
+  }
+  .article-text .doc-prose h3 {
+    font-size: 1.25rem;
+  }
 
   .doc-prose strong {
     font-weight: 600;
@@ -184,9 +240,10 @@
   }
 
   .doc-prose a {
-    color: var(--color-sky-deep);
+    color: var(--color-ink-strong);
     text-decoration: underline;
-    text-decoration-color: var(--color-sky-line);
+    text-decoration-color: var(--color-sky);
+    text-decoration-thickness: 1.5px;
     text-underline-offset: 3px;
   }
 
@@ -218,7 +275,7 @@
 
   .doc-prose blockquote {
     padding-left: 1rem;
-    border-left: 3px solid var(--color-line-strong);
+    border-left: 3px solid var(--color-sky-line);
     color: var(--color-ink-muted);
   }
 
@@ -281,13 +338,315 @@
     text-decoration: line-through;
   }
 
-  /* "Start writing…" in an empty document */
+  /* Requirements of a PRD: number, text, priority and status in a row */
+  .doc-prose .requirement-progress {
+    font-size: var(--text-small);
+    color: var(--color-ink-muted);
+    user-select: none;
+  }
+  .doc-prose [data-type="requirementList"] ul {
+    margin-top: 0.375rem;
+    padding-left: 0;
+    border-top: 1px solid var(--color-line-soft);
+    list-style: none;
+  }
+  .doc-prose li[data-type="requirement"] {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    margin-top: 0;
+    padding: 0.375rem 0;
+    border-bottom: 1px solid var(--color-line-soft);
+  }
+  .doc-prose li[data-type="requirement"] > * {
+    margin-top: 0;
+  }
+  .doc-prose li[data-type="requirement"] > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .doc-prose li[data-status="DONE"] > div {
+    color: var(--color-ink-faint);
+  }
+  .doc-prose .requirement-id {
+    flex: none;
+    min-width: 2.25rem;
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    line-height: 1.75rem;
+    color: var(--color-ink-muted);
+    user-select: none;
+  }
+  .doc-prose :is(.requirement-priority, .requirement-status) {
+    flex: none;
+    height: 1.5rem;
+    margin-top: 0.125rem;
+    padding: 0 0.375rem;
+    border-radius: var(--radius-chip);
+    background-color: var(--color-grey-wash);
+    font-size: var(--text-caption);
+    font-weight: 500;
+    line-height: 1.5rem;
+    color: var(--color-grey-deep);
+  }
+  .doc-prose select:is(.requirement-priority, .requirement-status) {
+    cursor: pointer;
+  }
+  .doc-prose[contenteditable="false"] select:is(.requirement-priority, .requirement-status) {
+    appearance: none;
+    pointer-events: none;
+  }
+  /* How much it matters is told by weight, not colour: red is kept for what went wrong. */
+  .doc-prose li[data-priority="MUST"] > .requirement-priority {
+    background-color: var(--color-ink-strong);
+    color: var(--color-canvas);
+  }
+  .doc-prose li[data-priority="SHOULD"] > .requirement-priority {
+    background-color: var(--color-canvas);
+    box-shadow: inset 0 0 0 1px var(--color-line-strong);
+    color: var(--color-ink-strong);
+  }
+  /* The opened list is always dark on white, whatever the chip looks like. */
+  .doc-prose select:is(.requirement-priority, .requirement-status) option {
+    background-color: var(--color-canvas);
+    color: var(--color-ink-strong);
+  }
+  .doc-prose li[data-status="IN_PROGRESS"] > .requirement-status {
+    background-color: var(--color-sky-wash);
+    color: var(--color-sky-deep);
+  }
+  .doc-prose li[data-status="DONE"] > .requirement-status {
+    background-color: var(--color-cyan-wash);
+    color: var(--color-cyan-deep);
+  }
+  /* On a phone the two menus go below the text. */
+  @media (width < 40rem) {
+    .doc-prose li[data-type="requirement"] {
+      flex-wrap: wrap;
+    }
+    .doc-prose li[data-type="requirement"] > div {
+      flex-basis: calc(100% - 2.75rem);
+    }
+    .doc-prose .requirement-priority {
+      margin-left: 2.75rem;
+    }
+  }
+
+  /* Resumes: small headings with a line below, as on the page */
+  .resume-text .doc-prose h1 {
+    margin-top: 1.5em;
+    padding-bottom: 0.125rem;
+    border-bottom: 1px solid var(--color-line-strong);
+    font-size: var(--text-subheading);
+    font-variant-caps: small-caps;
+    letter-spacing: 0.03em;
+  }
+  .resume-text .doc-prose > h1:first-child {
+    margin-top: 0;
+  }
+  /* An entry: title and dates, organisation and place below them */
+  .doc-prose [data-type="resumeEntry"] {
+    position: relative;
+    display: grid;
+    grid-template: "title dates" "organisation place" / minmax(0, 1fr) minmax(0, 14rem);
+    column-gap: 1rem;
+    break-inside: avoid;
+    break-after: avoid;
+  }
+  .doc-prose [data-type="resumeEntry"] + ul {
+    margin-top: 0.25rem;
+  }
+  .doc-prose .entry-title {
+    grid-area: title;
+    font-weight: 600;
+    color: var(--color-ink-strong);
+  }
+  .doc-prose .entry-organisation {
+    grid-area: organisation;
+    font-style: italic;
+  }
+  .doc-prose .entry-place {
+    grid-area: place;
+    font-style: italic;
+    text-align: right;
+  }
+  .doc-prose .entry-dates {
+    grid-area: dates;
+    text-align: right;
+  }
+  .doc-prose .entry-title[data-hint]::before {
+    content: attr(data-hint);
+    float: left;
+    height: 0;
+    font-weight: 400;
+    color: var(--color-ink-faint);
+    pointer-events: none;
+  }
+  .doc-prose [data-type="resumeEntry"] input {
+    width: 100%;
+    min-width: 0;
+    border-radius: 2px;
+    background: none;
+    color: inherit;
+  }
+  .doc-prose [data-type="resumeEntry"] input::placeholder {
+    color: var(--color-ink-faint);
+  }
+  .doc-prose [data-type="resumeEntry"] input:focus-visible {
+    outline: none;
+    background-color: var(--color-sky-wash);
+  }
+  .doc-prose[contenteditable="false"] [data-type="resumeEntry"] input {
+    pointer-events: none;
+  }
+  /* Its buttons float above its corner while you are in it or point at it. */
+  .doc-prose .entry-actions {
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    display: flex;
+    border-radius: var(--radius-chip);
+    background-color: var(--color-canvas);
+    box-shadow: inset 0 0 0 1px var(--color-line);
+    opacity: 0;
+    user-select: none;
+  }
+  .doc-prose [data-type="resumeEntry"]:is(:hover, :focus-within) > .entry-actions {
+    opacity: 1;
+  }
+  .doc-prose[contenteditable="false"] .entry-actions {
+    display: none;
+  }
+  .doc-prose .entry-actions button {
+    width: 1.75rem;
+    height: 1.5rem;
+    border-radius: var(--radius-chip);
+    font-size: var(--text-small);
+    line-height: 1.5rem;
+    color: var(--color-ink-muted);
+    cursor: pointer;
+  }
+  .doc-prose .entry-actions button:hover {
+    background-color: var(--color-grey-wash);
+    color: var(--color-ink-strong);
+  }
+
+  /* Tables: equal columns that always fit the page, so long text wraps inside its cell. */
+  .doc-prose table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+  }
+  .doc-prose th,
+  .doc-prose td {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--color-line);
+    text-align: left;
+    vertical-align: top;
+  }
+  .doc-prose th {
+    background-color: var(--color-surface-soft);
+    font-weight: 600;
+    color: var(--color-ink-strong);
+  }
+  .doc-prose :is(th, td) > * + * {
+    margin-top: 0.25em;
+  }
+  /* Cells selected by dragging across them. */
+  .doc-prose .selectedCell {
+    background-color: var(--color-sky-wash);
+  }
+
+  /* "Start writing…" in an empty document, and what to write in an empty section */
   .doc-prose p.is-editor-empty:first-child::before {
     content: attr(data-placeholder);
+    white-space: pre-line;
+  }
+  .doc-prose p[data-hint]::before {
+    content: attr(data-hint);
+  }
+  .doc-prose p.is-editor-empty:first-child::before,
+  .doc-prose p[data-hint]::before {
     float: left;
     height: 0;
     color: var(--color-ink-faint);
     pointer-events: none;
+  }
+
+  /* Research papers: the numbers of sections and tables, and the captions of tables */
+  .doc-prose p[data-type="tableCaption"] {
+    margin-top: 1.5em;
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    color: var(--color-ink-strong);
+    break-after: avoid;
+  }
+  .doc-prose p[data-type="tableCaption"] + table,
+  .doc-prose p[data-type="tableCaption"] + .tableWrapper {
+    margin-top: 0.375rem;
+  }
+  .doc-prose [data-label]:not([data-hint])::before {
+    content: attr(data-label) " ";
+  }
+  .doc-prose [data-label][data-label-above]:not([data-hint])::before {
+    content: attr(data-label) "\A";
+    white-space: pre;
+  }
+  .doc-prose p[data-label]::before {
+    font-weight: 600;
+  }
+  .doc-prose p[data-label][data-hint]::before {
+    content: attr(data-label) "  " attr(data-hint);
+    font-weight: 400;
+    white-space: pre;
+  }
+
+  /* Citations read as the paper's format writes them (editor/paper-extensions.ts). */
+  .doc-prose cite {
+    font-style: inherit;
+  }
+  .doc-prose cite[data-cite] {
+    border-radius: 2px;
+    color: var(--color-sky-deep);
+    cursor: pointer;
+  }
+  .doc-prose cite[data-cite]::before {
+    content: attr(data-cite);
+  }
+  .doc-prose cite[data-cite]:hover,
+  .doc-prose cite.ProseMirror-selectednode {
+    background-color: var(--color-sky-wash);
+  }
+  .doc-prose cite[data-missing] {
+    background-color: var(--color-coral-wash);
+    color: var(--color-coral-deep);
+  }
+
+  /* Formulas (editor/equation.ts): an equation in the middle, its number at the right */
+  .doc-prose [data-equation] {
+    display: grid;
+    grid-template-columns: 1fr minmax(0, auto) 1fr;
+    align-items: center;
+  }
+  .doc-prose [data-equation] > .katex-display {
+    grid-area: 1 / 2;
+    padding-block: 0.25em;
+    overflow: auto hidden;
+  }
+  .doc-prose [data-equation][data-label]::before {
+    grid-area: 1 / 3;
+    justify-self: end;
+    padding-left: 1em;
+  }
+  .doc-prose[contenteditable="true"] :is([data-math], [data-equation]) {
+    border-radius: 2px;
+    cursor: pointer;
+  }
+  .doc-prose[contenteditable="true"]
+    :is([data-math], [data-equation]):is(:hover, .ProseMirror-selectednode) {
+    background-color: var(--color-sky-wash);
   }
 
   .doc-prose[contenteditable="false"] ul[data-type="taskList"] input {
@@ -336,12 +695,173 @@
     background-color: var(--color-amber-line);
     border-bottom: 2px dashed var(--color-amber);
   }
+
+  /* Changes the assistant suggests: what goes in red, what comes in green. */
+  .edit-removed {
+    background-color: var(--color-coral-wash);
+    color: var(--color-coral-deep);
+    text-decoration: line-through;
+  }
+  .doc-prose .edit-removed-block {
+    border-radius: var(--radius-chip);
+    background-color: var(--color-coral-wash);
+    box-shadow: 0 0 0 4px var(--color-coral-wash);
+    text-decoration: line-through;
+    text-decoration-color: var(--color-coral-line);
+  }
+  .edit-added {
+    background-color: var(--color-green-wash);
+    color: var(--color-green-deep);
+  }
+  .edit-added-block {
+    padding: 0.25rem 0.5rem;
+    border-left: 3px solid var(--color-green-line);
+    border-radius: var(--radius-chip);
+    background-color: var(--color-green-wash);
+  }
+  .edit-added,
+  .edit-added-block {
+    /* A preview: its links and tick boxes do nothing yet. */
+    pointer-events: none;
+  }
+  .edit-added-block > * + * {
+    margin-top: 0.75em;
+  }
+  .edit-added-block > :first-child {
+    margin-top: 0;
+  }
+  .edit-controls {
+    margin-top: 0.5rem;
+    margin-bottom: 0.75rem;
+    user-select: none;
+  }
+  .edit-buttons {
+    display: flex;
+    gap: 0.375rem;
+    margin-top: 0.375rem;
+  }
+  .edit-buttons button {
+    padding: 0.125rem 0.625rem;
+    border-radius: var(--radius-field);
+    background-color: var(--color-canvas);
+    box-shadow: var(--shadow-edge);
+    font-size: var(--text-caption);
+    font-weight: 500;
+    line-height: 1.6;
+    color: var(--color-coral-deep);
+    cursor: pointer;
+  }
+  .edit-buttons button:first-child {
+    color: var(--color-green-deep);
+  }
+  .edit-buttons button:hover {
+    background-color: var(--color-surface-soft);
+  }
+
+  /* Text the assistant writes for the document, where it will go. */
+  .edit-draft {
+    margin-block: 0.5rem;
+    white-space: normal;
+  }
+  .edit-draft-text {
+    padding: 0.25rem 0.5rem;
+    border-left: 3px solid var(--color-green-line);
+    border-radius: var(--radius-chip);
+    background-color: var(--color-green-wash);
+    pointer-events: none;
+  }
+  .edit-draft-text > * + * {
+    margin-top: 0.75em;
+  }
+  .edit-draft-text > :first-child {
+    margin-top: 0;
+  }
+  /* A few words go on in the line they are in. */
+  .edit-draft.is-inline,
+  .edit-draft.is-inline .edit-draft-text {
+    display: inline;
+  }
+  .edit-draft.is-inline .edit-draft-text {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    color: var(--color-green-deep);
+  }
+  .edit-draft-bar {
+    display: inline-block;
+    width: 2px;
+    height: 1.1em;
+    margin-left: 2px;
+    vertical-align: text-bottom;
+    background-color: var(--color-green-deep);
+    animation: edit-draft-blink 1s steps(2, jump-none) infinite;
+  }
+  @keyframes edit-draft-blink {
+    to {
+      opacity: 0;
+    }
+  }
+  /* Clear of the bars at the top and bottom of the page. */
+  .edit-draft,
+  .edit-draft > *,
+  .edit-controls {
+    scroll-margin-block: 8rem 3rem;
+  }
+  /* An empty line shows the draft in place of its hint. */
+  .doc-prose :is(p, .entry-title):has(> .edit-draft)::before {
+    content: none !important;
+  }
+}
+
+/*
+ * "Save as PDF or print" (editor/print-document.ts) puts a clean copy of the document on the page
+ * and prints only that. Outside the layers, so nothing of the app's own styling wins over it.
+ */
+.print-page {
+  display: none;
+}
+
+@media print {
+  body:has(> .print-page) > :not(.print-page) {
+    display: none !important;
+  }
+
+  .print-page {
+    display: block;
+    print-color-adjust: exact;
+  }
+  .print-page > h1 {
+    margin-bottom: 1.5rem;
+    font-size: var(--text-display);
+  }
+  .print-page .doc-prose {
+    min-height: 0;
+  }
+  .print-page .doc-prose pre {
+    white-space: pre-wrap;
+  }
+  .print-page :is(h1, h2, h3) {
+    break-after: avoid;
+  }
+  .print-page :is(tr, pre, blockquote, li[data-type="requirement"]) {
+    break-inside: avoid;
+  }
+
+  @page {
+    margin: 18mm;
+  }
 }
 
 @layer base {
   html {
     color-scheme: light;
     -webkit-text-size-adjust: 100%;
+  }
+
+  /* Nothing scrolls sideways by accident (clip, unlike hidden, keeps sticky bars working). */
+  html,
+  body {
+    overflow-x: clip;
   }
 
   body {
@@ -374,7 +894,8 @@
   h3,
   h4 {
     font-family: var(--font-display);
-    font-weight: 500;
+    font-weight: 700;
+    letter-spacing: -0.01em;
     color: var(--color-ink-strong);
     text-wrap: balance;
   }

@@ -65,7 +65,7 @@ export default function LoginPage() {
 
   return (
     <div className="flex flex-col gap-8">
-      <AuthPageHeader eyebrow="Welcome back" title="Log in to CollabDocs">
+      <AuthPageHeader title="Log in to CollabDocs">
         Pick up where your team left off.
       </AuthPageHeader>
 

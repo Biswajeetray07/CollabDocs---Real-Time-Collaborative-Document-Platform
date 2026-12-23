@@ -1205,6 +1205,7 @@ describe("WorkspaceChatService", () => {
         ACTOR_USER_ID,
         DATE_T1,
         MESSAGE_ID_1,
+        DATE_T1,
       );
     });
 
@@ -1228,8 +1229,11 @@ describe("WorkspaceChatService", () => {
       });
     });
 
-    it("passes null lastReadAt and lastReadMessageId when user has no read state", async () => {
-      mockMembershipRepo.findMembership.mockResolvedValueOnce(makeMembershipRecord());
+    it("without a read state, counts from when the user joined", async () => {
+      mockMembershipRepo.findMembership.mockResolvedValueOnce({
+        ...makeMembershipRecord(),
+        createdAt: DATE_T3,
+      });
       mockChatRepo.getOrCreateChat.mockResolvedValueOnce(makeWorkspaceChat());
 
       mockChatRepo.findReadState.mockResolvedValueOnce(null);
@@ -1248,6 +1252,7 @@ describe("WorkspaceChatService", () => {
         ACTOR_USER_ID,
         null,
         null,
+        DATE_T3,
       );
     });
 

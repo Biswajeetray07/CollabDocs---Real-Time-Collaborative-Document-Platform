@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router'
+import { MathView } from '@/features/paper/components/math-view'
 import { parseMarkdown, type Inline } from '../markdown'
 
 /** An assistant answer, drawn from its Markdown (never as raw HTML). */
@@ -7,7 +8,7 @@ export function MarkdownView({ source }: { source: string }) {
   const blocks = useMemo(() => parseMarkdown(source), [source])
 
   return (
-    <div className="flex flex-col gap-2 text-small break-words text-ink">
+    <div className="flex flex-col gap-2 text-small wrap-break-word text-ink">
       {blocks.map((block, index) => {
         switch (block.type) {
           case 'heading':
@@ -37,11 +38,13 @@ export function MarkdownView({ source }: { source: string }) {
                 <code>{block.text}</code>
               </pre>
             )
+          case 'math':
+            return <MathView key={index} latex={block.latex} isBlock />
           case 'rule':
-            return <hr key={index} className="border-line-soft" />
+            return <hr key={index} className="border-line" />
           case 'table':
             return (
-              <div key={index} className="overflow-x-auto rounded-field border border-line-soft">
+              <div key={index} className="overflow-x-auto rounded-field border border-line">
                 <table className="w-full border-collapse text-left text-caption">
                   <thead className="bg-surface-soft">
                     <tr>
@@ -92,6 +95,10 @@ export function MarkdownView({ source }: { source: string }) {
   )
 }
 
+/** Dark text with a teal line under it, like every link in the app. */
+const linkStyles =
+  'font-medium text-ink-strong underline decoration-sky decoration-[1.5px] underline-offset-2 hover:decoration-sky-deep'
+
 function Inlines({ inlines }: { inlines: Inline[] }) {
   return inlines.map((inline, index) => {
     switch (inline.kind) {
@@ -109,9 +116,11 @@ function Inlines({ inlines }: { inlines: Inline[] }) {
             {inline.text}
           </code>
         )
+      case 'math':
+        return <MathView key={index} latex={inline.text} isBlock={false} />
       case 'link':
         return inline.href.startsWith('/') ? (
-          <Link key={index} to={inline.href} className="text-sky-deep underline">
+          <Link key={index} to={inline.href} className={linkStyles}>
             {inline.text}
           </Link>
         ) : (
@@ -120,7 +129,7 @@ function Inlines({ inlines }: { inlines: Inline[] }) {
             href={inline.href}
             target="_blank"
             rel="noreferrer noopener"
-            className="text-sky-deep underline"
+            className={linkStyles}
           >
             {inline.text}
           </a>

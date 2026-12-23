@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { TreeItem } from './types'
+import type { DocumentType, TreeItem } from './types'
 
 /**
  * Create, rename, move and delete, shared by the sidebar tree, the folder pages and the
@@ -10,8 +10,8 @@ export interface DocumentActions {
   workspaceId: string
   /** Whether the signed-in user may change folders and documents here. */
   canEdit: boolean
-  /** Creates "Untitled document" in the folder (null = root) and opens it. */
-  createDocument: (folderId: string | null) => void
+  /** Creates "Untitled …" in the folder (null = root) and opens it; a blank document by default. */
+  createDocument: (folderId: string | null, type?: DocumentType) => void
   creatingDocument: boolean
   createFolder: (parentFolderId: string | null) => void
   rename: (target: TreeItem) => void

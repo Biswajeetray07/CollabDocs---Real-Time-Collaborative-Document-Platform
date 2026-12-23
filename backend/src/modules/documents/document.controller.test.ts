@@ -65,6 +65,7 @@ describe("DocumentController - getSharedWithMe", () => {
         documentId: "doc-1",
         workspaceId: "ws-1",
         name: "Shared Q4 Strategy",
+        type: "DOCUMENT",
         owner: {
           id: "owner-1",
           name: "Alice Owner",

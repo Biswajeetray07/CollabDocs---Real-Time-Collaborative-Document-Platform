@@ -87,8 +87,8 @@ export function CommentComposer({
       <div className="flex items-center justify-between gap-2">
         <span
           className={cn(
-            'font-mono text-caption',
-            tooLong ? 'text-coral-deep' : 'text-ink-faint',
+            'text-caption',
+            tooLong ? 'font-medium text-coral-deep' : 'text-ink-faint',
           )}
         >
           {length >= COUNTER_FROM ? `${length} / ${MAX_COMMENT_LENGTH}` : `${MOD} + Enter to send`}

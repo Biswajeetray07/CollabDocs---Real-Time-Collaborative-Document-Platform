@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { TextField } from '@/components/ui/input'
+import { cleanUrl } from '../clean-url'
 
 interface LinkDialogProps {
   open: boolean
@@ -56,6 +57,7 @@ function LinkForm({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    // Empty (null) removes the link.
     const cleaned = cleanUrl(url)
     if (cleaned === undefined) {
       setProblem('Enter a web address (https://…) or an email address (mailto:…).')
@@ -84,22 +86,4 @@ function LinkForm({
       />
     </form>
   )
-}
-
-/**
- * Empty → null (remove the link). Web and mail addresses only: anything else (javascript:,
- * data:...) is refused. "example.com" becomes "https://example.com".
- */
-function cleanUrl(input: string): string | null | undefined {
-  const value = input.trim()
-  if (!value) return null
-  const withScheme = /^[a-z][a-z\d+.-]*:/i.test(value) ? value : `https://${value}`
-  try {
-    const parsed = new URL(withScheme)
-    if (!['http:', 'https:', 'mailto:'].includes(parsed.protocol)) return undefined
-    if (parsed.protocol !== 'mailto:' && !parsed.hostname.includes('.')) return undefined
-    return parsed.href
-  } catch {
-    return undefined
-  }
 }

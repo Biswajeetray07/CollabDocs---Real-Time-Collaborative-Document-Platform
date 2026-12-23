@@ -64,7 +64,7 @@ export function ShareDialog({
             To add someone new,{' '}
             <Link
               to={`/w/${workspaceId}/members`}
-              className="font-medium text-sky-deep underline decoration-sky-line underline-offset-2"
+              className="rounded-chip font-medium text-ink-strong underline decoration-sky decoration-[1.5px] underline-offset-4 hover:decoration-sky-deep"
             >
               invite them to the workspace
             </Link>
@@ -136,7 +136,7 @@ function MemberList({
       {members.data.map((member) => (
         <li
           key={member.userId}
-          className="flex flex-wrap items-center gap-3 rounded-card px-2 py-2.5 hover:bg-surface-soft"
+          className="flex flex-wrap items-center gap-3 rounded-card px-2 py-2.5 hover:bg-surface-mist"
         >
           <Avatar id={member.userId} name={member.name} email={member.email} />
           <div className="flex min-w-0 flex-1 flex-col">
@@ -183,7 +183,7 @@ function AccessControl({ member, isMe, myAccess, disabled, onChange }: AccessCon
   const label = (
     <span className="flex flex-col items-end gap-0.5">
       <Tag tone={accessTones[member.effectiveAccess]}>{accessLabels[member.effectiveAccess]}</Tag>
-      {custom && <span className="text-micro text-ink-faint">Set for this document</span>}
+      {custom && <span className="text-caption text-ink-muted">Set for this document</span>}
     </span>
   )
 

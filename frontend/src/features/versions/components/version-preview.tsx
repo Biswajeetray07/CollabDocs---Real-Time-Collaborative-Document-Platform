@@ -7,18 +7,21 @@ import { QueryError } from '@/components/ui/query-error'
 import { Spinner } from '@/components/ui/spinner'
 import { useToast } from '@/components/ui/toast-context'
 import { describeError } from '@/features/auth/form-errors'
+import type { DocumentType } from '@/features/documents/types'
 import { isApiError } from '@/lib/api/api-error'
 import { formatDateTime } from '@/lib/format'
 import { useDeleteVersion, useRestoreVersion } from '../hooks'
 import { versionAuthor, versionTitle } from '../labels'
 import { useVersion } from '../queries'
 
-/** The read-only renderer comes with the editor code, loaded only when needed. */
+/** The read-only renderers come with their screen's code, loaded only when needed. */
 const StaticDocument = lazy(() => import('@/features/editor/components/static-document'))
+const StaticRoadmap = lazy(() => import('@/features/roadmap/components/static-roadmap'))
 
 interface VersionPreviewProps {
   workspaceId: string
   documentId: string
+  type: DocumentType
   versionNumber: number
   /** Your permission allows editing (restoring). */
   canRestore: boolean
@@ -32,6 +35,7 @@ interface VersionPreviewProps {
 export function VersionPreview({
   workspaceId,
   documentId,
+  type,
   versionNumber,
   canRestore,
   canDelete,
@@ -79,7 +83,7 @@ export function VersionPreview({
       <div className="sticky top-14 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card bg-amber-wash px-4 py-3 ring-1 ring-amber-line ring-inset">
         <HistoryIcon className="size-5 shrink-0 text-amber-deep" />
         <div className="flex min-w-0 flex-1 flex-col">
-          <p className="truncate text-ui font-semibold text-ink-strong">
+          <p className="truncate text-ui font-medium text-ink-strong">
             Viewing {version ? versionTitle(version) : `version ${versionNumber}`}
             <span className="ml-2 font-mono text-caption font-normal text-ink-muted">
               v{versionNumber}
@@ -87,7 +91,7 @@ export function VersionPreview({
           </p>
           {version && (
             <p className="truncate text-caption text-ink-muted">
-              {versionAuthor(version)} · {formatDateTime(version.createdAt)} · read-only
+              {versionAuthor(version)}, {formatDateTime(version.createdAt)}. Read-only.
             </p>
           )}
         </div>
@@ -118,11 +122,7 @@ export function VersionPreview({
       </div>
 
       {query.isPending ? (
-        <Paper>
-          <div className="flex min-h-[40svh] items-center justify-center text-ink-faint">
-            <Spinner className="size-5" label="Loading the version" />
-          </div>
-        </Paper>
+        <VersionLoading />
       ) : query.isError ? (
         isApiError(query.error) && query.error.status === 404 ? (
           <Notice tone="warning" title="This version isn't here">
@@ -137,17 +137,15 @@ export function VersionPreview({
           />
         )
       ) : (
-        <Paper>
-          <Suspense
-            fallback={
-              <div className="flex min-h-[40svh] items-center justify-center text-ink-faint">
-                <Spinner className="size-5" label="Loading the version" />
-              </div>
-            }
-          >
-            <StaticDocument key={versionNumber} content={query.data.content} />
-          </Suspense>
-        </Paper>
+        <Suspense fallback={<VersionLoading />}>
+          {type === 'ROADMAP' ? (
+            <StaticRoadmap key={versionNumber} content={query.data.content} />
+          ) : (
+            <Paper>
+              <StaticDocument key={versionNumber} content={query.data.content} />
+            </Paper>
+          )}
+        </Suspense>
       )}
 
       <ConfirmDialog
@@ -173,11 +171,18 @@ export function VersionPreview({
         onConfirm={confirmRestore}
         title={`Restore version ${versionNumber}?`}
         description={
-          <>
-            The document becomes this version for everyone editing it. Its current text is kept as
-            the automatic version, so you can go back to it. Comments stay, but those on the text
-            move to "Original text removed".
-          </>
+          type === 'ROADMAP' ? (
+            <>
+              The roadmap becomes this version for everyone editing it, progress included. The
+              current board is kept as the automatic version, so you can go back to it.
+            </>
+          ) : (
+            <>
+              The document becomes this version for everyone editing it. Its current text is kept as
+              the automatic version, so you can go back to it. Comments stay, but those on the text
+              move to "Original text removed".
+            </>
+          )
         }
         confirmLabel="Restore"
         pending={restore.isPending}
@@ -187,10 +192,20 @@ export function VersionPreview({
   )
 }
 
+function VersionLoading() {
+  return (
+    <Paper>
+      <div className="flex min-h-[40svh] items-center justify-center text-ink-faint">
+        <Spinner className="size-5" label="Loading the version" />
+      </div>
+    </Paper>
+  )
+}
+
 function Paper({ children }: { children: ReactNode }) {
   return (
     // The same page card as the live editor (document-editor.tsx), so switching doesn't jump.
-    <div className="min-h-[50svh] rounded-panel border border-line-soft bg-canvas px-6 pt-6 pb-12 sm:px-10">
+    <div className="min-h-[50svh] rounded-panel bg-canvas px-6 pt-6 pb-16 shadow-sheet sm:px-10">
       {children}
     </div>
   )

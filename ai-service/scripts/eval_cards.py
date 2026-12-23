@@ -137,7 +137,7 @@ def run_case(client: httpx.Client, case: Case, token: str) -> tuple[str, float |
                 event = line.removeprefix("event: ")
             elif line.startswith("data: "):
                 data = json.loads(line.removeprefix("data: "))
-                if event == "text":
+                if event in ("text", "draft"):
                     first = first if first is not None else time.monotonic() - started
                     answer.append(data["text"])
                 elif event == "error":

@@ -37,13 +37,13 @@ export default function FolderPage() {
       {/* The path to it is in the top bar. */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-card bg-amber-wash text-amber-deep">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-card bg-brand-wash text-brand-deep">
             <FolderIcon className="size-5" />
           </span>
           <div className="flex min-w-0 flex-col gap-0.5">
             <h1 className="truncate text-title">{folder.name}</h1>
-            <p className="truncate font-mono text-caption text-ink-faint">
-              {folders} folder{folders === 1 ? '' : 's'} · {documents} document
+            <p className="truncate text-small text-ink-muted">
+              {folders} folder{folders === 1 ? '' : 's'}, {documents} document
               {documents === 1 ? '' : 's'}
             </p>
           </div>
@@ -59,9 +59,6 @@ export default function FolderPage() {
 function FolderNotFound({ workspaceId }: { workspaceId: string }) {
   return (
     <div className="mx-auto flex max-w-md flex-col items-center gap-4 py-16 text-center">
-      <p className="font-mono text-caption tracking-widest text-ink-faint uppercase">
-        Folder not found
-      </p>
       <h1 className="text-title">This folder isn't here</h1>
       <p className="text-body text-ink-muted">
         It may have been deleted, or the link is wrong. Everything left in the workspace is in the

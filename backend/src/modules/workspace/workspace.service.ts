@@ -16,6 +16,7 @@ import { NotFoundError, ForbiddenError } from "../../errors/app.error.js";
 import { membershipSocketEmitter } from "../memberships/membership.socket-emitter.js";
 import { logger } from "../../lib/logger.js";
 import { collaborationHooks } from "../collaboration/collab.hooks.js";
+import { workspaceChanges } from "../workspace-events/workspace-changes.js";
 
 export class WorkspaceService {
   /**
@@ -108,6 +109,9 @@ export class WorkspaceService {
       const updated = await workspaceRepository.updateWorkspace(workspaceId, {
         name: input.name,
       });
+
+      // Members' open tabs show the new name (post-commit, fire-and-forget)
+      workspaceChanges.notify(workspaceId, ["workspace"]);
 
       return toWorkspaceDTO(updated, membership.role);
     } catch (error) {

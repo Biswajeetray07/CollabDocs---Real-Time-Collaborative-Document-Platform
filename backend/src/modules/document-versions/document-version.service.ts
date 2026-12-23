@@ -15,21 +15,27 @@ import {
   type DocumentVersionDTO,
   type DocumentVersionSummaryDTO,
 } from "./document-version.dto.js";
-import type {
-  CreateVersionInput,
-  RestoreVersionInput,
+import {
+  MAX_SAVED_VERSIONS_PER_DOCUMENT,
+  type CreateVersionInput,
+  type RestoreVersionInput,
 } from "./document-version.validator.js";
 import type {
+  DeletedVersion,
   ListVersionsOptions,
   ReplaceAutoVersionResult,
 } from "./document-version.repository.js";
 import { collaborationHooks } from "../collaboration/collab.hooks.js";
+import { prdRepository } from "../prd/prd.repository.js";
 import { isJsonEqual } from "../../lib/json-equal.js";
 import { activityRecorder } from "../activity/activity.recorder.js";
 import { ActivityEventType } from "../../generated/prisma/client.js";
 
 /** Name of the automatic version kept when editing resumes after a pause. */
 export const AUTO_VERSION_NAME = "Before last editing session";
+
+/** Refusal when every version the document keeps was named by a person (see the repository). */
+export const VERSION_LIMIT_MESSAGE = `This document already keeps ${MAX_SAVED_VERSIONS_PER_DOCUMENT} named versions, the most it can keep. Named versions are never removed automatically.`;
 
 /**
  * Result contract returned by createVersion in the service layer.
@@ -158,6 +164,14 @@ export class DocumentVersionService {
       actorUserId,
       { kind: "MANUAL", name: input.name ?? null },
     );
+
+    if (result.status === "NOT_FOUND") {
+      throw new NotFoundError("Document not found");
+    }
+
+    if (result.status === "LIMIT_REACHED") {
+      throw new ConflictError(VERSION_LIMIT_MESSAGE);
+    }
 
     if (result.status === "VERSION_NUMBER_CONFLICT") {
       throw new ConflictError(
@@ -326,6 +340,10 @@ export class DocumentVersionService {
       );
     }
 
+    if (result.status === "LIMIT_REACHED") {
+      throw new ConflictError(VERSION_LIMIT_MESSAGE);
+    }
+
     if (result.status === "VERSION_NUMBER_CONFLICT") {
       throw new ConflictError(
         "Conflict: concurrent version creation collision occurred during restore. Please retry your request.",
@@ -351,6 +369,58 @@ export class DocumentVersionService {
     });
 
     return restored;
+  }
+
+  /**
+   * Permanently deletes one version of a document.
+   *
+   * Business & Security Rules:
+   * 1. Membership-scoped document lookup (SEC-08: 404 for non-members).
+   * 2. Only workspace OWNERs and ADMINs (`canManageAccess`) may delete: a version may be
+   *    someone else's named milestone, and deleting cannot be undone. Everyone else: 403.
+   * 3. 409 for the approved version of a PRD, while the approval stands.
+   * 4. 404 "Version not found" when the version does not exist (or was deleted meanwhile).
+   * 5. Records VERSION_DELETED in the activity feed, with the number and name it had.
+   * The live document is not touched; a restore that already read the version is unaffected.
+   */
+  async deleteVersion(
+    documentId: string,
+    versionNumber: number,
+    actorUserId: string,
+  ): Promise<DeletedVersion> {
+    const workspaceId = await this.getDocumentWorkspaceId(documentId, actorUserId);
+
+    const access = await documentAccessService.resolveDocumentAccess(
+      workspaceId,
+      documentId,
+      actorUserId,
+    );
+
+    if (!access.canManageAccess) {
+      throw new ForbiddenError("Only workspace owners and admins can delete versions");
+    }
+
+    // What was approved stays readable for as long as the approval stands
+    if ((await prdRepository.findApprovedVersionNumber(documentId)) === versionNumber) {
+      throw new ConflictError(
+        "This is the approved version of the PRD. Remove the approval before deleting it.",
+      );
+    }
+
+    const deleted = await documentVersionRepository.deleteVersion(documentId, versionNumber);
+    if (!deleted) {
+      throw new NotFoundError("Version not found");
+    }
+
+    await activityRecorder.record({
+      workspaceId,
+      actorId: actorUserId,
+      type: ActivityEventType.VERSION_DELETED,
+      documentId,
+      data: { versionNumber: deleted.versionNumber, versionName: deleted.name },
+    });
+
+    return deleted;
   }
 
   /**

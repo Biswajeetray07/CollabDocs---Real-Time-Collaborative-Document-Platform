@@ -136,6 +136,23 @@ export const envSchema = z.object({
         'APP_URL must be an exact origin such as "https://app.example.com" (scheme, host and optional port; no wildcard, path or trailing slash). Remove the variable to use the default.',
     }),
 
+  // AI assistant service (ai-service/). Optional: when unset, the assistant answers 503
+  // "not set up". AI_SERVICE_URL is its origin, e.g. "http://127.0.0.1:8000".
+  AI_SERVICE_URL: z
+    .string()
+    .optional()
+    .refine((value) => value === undefined || isExactOrigin(value), {
+      message:
+        'AI_SERVICE_URL must be an exact origin such as "http://127.0.0.1:8000" (scheme, host and optional port; no path or trailing slash).',
+    }),
+
+  // Shared secret sent to the AI service on every request; the same value as AI_SERVICE_TOKEN
+  // in ai-service/.env.
+  AI_SERVICE_TOKEN: z
+    .string()
+    .min(32, "AI_SERVICE_TOKEN must be at least 32 characters long")
+    .optional(),
+
   // SEC-01: auth route rate limiting. On unless explicitly "false" (the test setup turns it
   // off so suites that call the auth routes repeatedly are not throttled). Anything other
   // than "true"/"false" fails validation, so a typo cannot silently disable it.

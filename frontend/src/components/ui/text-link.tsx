@@ -3,7 +3,7 @@ import { Link, type LinkProps } from 'react-router'
 import { cn } from '@/lib/cn'
 
 const linkClasses =
-  'rounded-chip font-medium text-sky-deep underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:text-ink-faint disabled:no-underline'
+  'rounded-chip font-medium text-ink-strong underline decoration-sky decoration-[1.5px] underline-offset-4 hover:decoration-sky-deep disabled:cursor-not-allowed disabled:text-ink-faint disabled:no-underline'
 
 /** An inline link inside text: "New here? Create an account". */
 export function TextLink({ className, ...props }: LinkProps) {

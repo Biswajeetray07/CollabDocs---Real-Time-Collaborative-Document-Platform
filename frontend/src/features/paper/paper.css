@@ -1,0 +1,478 @@
+/*
+ * How each research paper format looks: while writing (one column, larger) and on its pages.
+ * Sizes are in em, from the official templates: 1em is the format's own text size.
+ * `.paper-format[data-format]` is around both; the text inside is a `.doc-prose` (index.css),
+ * so selectors here name both to win over its rules.
+ */
+@layer components {
+  .paper-format {
+    --paper-indent: 1em;
+    color: var(--color-ink-strong);
+    font-family: "Times New Roman", Tinos, "Liberation Serif", serif;
+    line-height: 1.2;
+  }
+  .paper-format[data-format="ACM"] {
+    --paper-indent: 1.11em;
+    font-family: "Libertinus Serif", "Linux Libertine", Georgia, serif;
+  }
+  .paper-format[data-format="LNCS"] {
+    --paper-indent: 1.5em;
+  }
+
+  /* While writing: larger, with more room between the lines */
+  .paper-text {
+    font-size: 1.125rem;
+    line-height: 1.55;
+  }
+  .paper-text > .paper-front {
+    margin-bottom: 1.75em;
+    padding-bottom: 1.75em;
+    border-bottom: 1px solid var(--color-line-soft);
+  }
+
+  .paper-format:is([data-format="APA"], [data-format="MLA"]) {
+    --paper-indent: 3em;
+    line-height: 2;
+  }
+
+  /* ── Text ──────────────────────────────────────────────────────────────── */
+  .paper-format .doc-prose {
+    color: inherit;
+    font-size: inherit;
+    line-height: inherit;
+  }
+  .paper-format .doc-prose > * + * {
+    margin-top: 0;
+  }
+  .paper-format .doc-prose > :is(ul, ol, blockquote, pre, table, .tableWrapper) {
+    margin-block: 0.6em;
+  }
+  .paper-format .doc-prose strong {
+    font-weight: 700;
+    color: inherit;
+  }
+
+  .paper-format .doc-prose > p:not([data-type]) {
+    text-indent: var(--paper-indent);
+  }
+  /* After an equation the sentence goes on. */
+  .paper-format[data-format] .doc-prose > [data-equation] + p:not([data-type]) {
+    text-indent: 0;
+  }
+  /* ACM and Springer: not the first paragraph under a heading */
+  .paper-format:is([data-format="ACM"], [data-format="LNCS"])
+    .doc-prose
+    > :is(h1, h2, h3)
+    + p:not([data-type]),
+  .paper-format:is([data-format="ACM"], [data-format="LNCS"])
+    .doc-prose
+    > p.paper-starts-run-in:not([data-type]),
+  .paper-format:is([data-format="LNCS"], [data-format="APA"])
+    .doc-prose
+    > p.paper-abstract:not([data-type]),
+  .paper-format[data-format="LNCS"] .doc-prose > p.paper-keywords:not([data-type]),
+  .paper-format[data-format] .doc-prose > p:is(.paper-title, .paper-continued):not([data-type]) {
+    text-indent: 0;
+  }
+
+  /* ── Title and authors ─────────────────────────────────────────────────── */
+  .paper-front {
+    text-align: center;
+    overflow-wrap: break-word;
+  }
+  .paper-authors {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 1em 2.5em;
+    margin-top: 1.2em;
+  }
+  .paper-author {
+    max-width: 16em;
+  }
+  [data-format="IEEE"] .paper-title {
+    font-size: 2.4em;
+    line-height: 1.17;
+  }
+  [data-format="IEEE"] .paper-author-name {
+    font-size: 1.1em;
+  }
+  [data-format="IEEE"] .paper-affiliation {
+    font-style: italic;
+  }
+  [data-format="ACM"] .paper-title {
+    font-family: "Libertinus Sans", "Linux Biolinum", Arial, sans-serif;
+    font-size: 1.92em;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+  [data-format="ACM"] .paper-author-name {
+    font-size: 1.33em;
+  }
+  [data-format="ACM"] :is(.paper-affiliation, .paper-email) {
+    font-size: 1.11em;
+  }
+  [data-format="LNCS"] .paper-title {
+    font-size: 1.44em;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+  [data-format="LNCS"] .paper-author-name {
+    margin-block: 1.6em 1em;
+  }
+  [data-format="LNCS"] :is(.paper-affiliation, .paper-email) {
+    font-size: 0.9em;
+  }
+  [data-format="LNCS"] .paper-email {
+    font-family: "Courier New", monospace;
+  }
+  [data-format="APA"] .paper-title {
+    font-weight: 700;
+    text-align: center;
+  }
+  [data-format="APA"] .paper-front > .paper-title {
+    margin-bottom: 2em;
+  }
+  [data-format="MLA"] .paper-front {
+    text-align: left;
+  }
+  [data-format="MLA"] .paper-title {
+    text-align: center;
+  }
+
+  /* ── Abstract and keywords ─────────────────────────────────────────────── */
+  [data-format="IEEE"] :is(.paper-abstract, .paper-keywords) {
+    font-size: 0.9em;
+    font-weight: 700;
+  }
+  [data-format="LNCS"] :is(.paper-abstract, .paper-keywords) {
+    padding-inline: 3.15em;
+    font-size: 0.9em;
+  }
+  :is([data-format="IEEE"], [data-format="APA"]) .paper-label {
+    font-style: italic;
+  }
+  [data-format="LNCS"] .paper-label {
+    font-weight: 700;
+  }
+  .paper-page[data-format="LNCS"] .paper-front + .paper-abstract {
+    margin-top: 2.5em;
+  }
+  .paper-page[data-format="LNCS"] .paper-columns > .paper-keywords {
+    margin-top: 1em;
+  }
+
+  /* ── Headings ──────────────────────────────────────────────────────────── */
+  .paper-format .doc-prose :is(h1, h2, h3) {
+    margin-block: 1em 0.4em;
+    font-family: inherit;
+    font-size: 1em;
+    font-weight: 700;
+    line-height: inherit;
+    color: inherit;
+    text-align: left;
+    text-wrap: wrap;
+  }
+  .paper-format[data-format="IEEE"] .doc-prose h1 {
+    font-variant-caps: small-caps;
+    font-weight: 400;
+    text-align: center;
+  }
+  .paper-format:is([data-format="IEEE"], [data-format="MLA"]) .doc-prose h2,
+  .paper-format:is([data-format="IEEE"], [data-format="ACM"]) .doc-prose h3,
+  :is([data-format="IEEE"], [data-format="ACM"]) .paper-run-in {
+    font-style: italic;
+    font-weight: 400;
+  }
+  .paper-format[data-format="IEEE"] .doc-prose h3 {
+    padding-left: 1em;
+  }
+  .paper-format[data-format="ACM"] .doc-prose :is(h1, h2) {
+    margin-block: 0.7em 0.25em;
+    font-size: 1.217em;
+  }
+  .paper-format[data-format="LNCS"] .doc-prose h1 {
+    margin-block: 1.5em 1em;
+    font-size: 1.2em;
+  }
+  .paper-format[data-format="LNCS"] .doc-prose h2 {
+    margin-block: 1.8em 0.8em;
+  }
+  [data-format="LNCS"] .paper-run-in {
+    font-weight: 700;
+  }
+  .paper-format:is([data-format="APA"], [data-format="MLA"]) .doc-prose :is(h1, h2, h3) {
+    margin-block: 0;
+  }
+  .paper-format[data-format="APA"] .doc-prose h1,
+  .paper-format[data-format="MLA"] .doc-prose h3 {
+    text-align: center;
+  }
+  .paper-format[data-format="APA"] .doc-prose h3 {
+    font-style: italic;
+  }
+
+  /* ── Tables and their captions ─────────────────────────────────────────── */
+  .paper-format .doc-prose table {
+    font-size: 0.9em;
+    line-height: 1.3;
+  }
+  .paper-format .doc-prose p[data-type="tableCaption"] {
+    margin-block: 1em 0.4em;
+    font-size: 0.9em;
+    line-height: inherit;
+    color: inherit;
+    text-align: center;
+  }
+  .paper-format[data-format="IEEE"] .doc-prose p[data-type="tableCaption"] {
+    font-size: 0.8em;
+    font-variant-caps: small-caps;
+  }
+  .paper-format[data-format="ACM"] .doc-prose p[data-type="tableCaption"] {
+    font-size: 1em;
+    font-weight: 700;
+  }
+  .paper-format:is([data-format="APA"], [data-format="MLA"])
+    .doc-prose
+    p[data-type="tableCaption"] {
+    font-size: 1em;
+    text-align: left;
+  }
+  .paper-format[data-format="APA"] .doc-prose p[data-type="tableCaption"] {
+    font-style: italic;
+  }
+  .paper-format[data-format="APA"] .doc-prose p[data-type="tableCaption"] strong,
+  .paper-format[data-format="APA"] .doc-prose p[data-label]::before {
+    font-style: normal;
+  }
+  .paper-format[data-format] .doc-prose p[data-label]:not([data-hint])::before {
+    font-weight: 700;
+  }
+  .paper-format:is([data-format="IEEE"], [data-format="MLA"])
+    .doc-prose
+    p[data-label]:not([data-hint])::before {
+    font-weight: 400;
+  }
+
+  /* ── References ────────────────────────────────────────────────────────── */
+  /* The number, or the first line, starts in the margin the other lines leave. */
+  .paper-format {
+    --reference-indent: 2.2em;
+  }
+  .paper-format:is([data-format="APA"], [data-format="MLA"]) {
+    --reference-indent: 3em;
+  }
+  .paper-format .doc-prose p[data-type="reference"] {
+    margin-top: 0;
+    padding-left: var(--reference-indent);
+    text-indent: calc(-1 * var(--reference-indent));
+    overflow-wrap: anywhere;
+  }
+  .paper-format .doc-prose p[data-type="reference"].paper-continued {
+    text-indent: 0;
+  }
+  .paper-reference-number {
+    display: inline-block;
+    min-width: var(--reference-indent);
+    padding-right: 0.4em;
+    text-indent: 0;
+  }
+  .paper-format:is([data-format="IEEE"], [data-format="ACM"]) .doc-prose p[data-type="reference"] {
+    font-size: 0.8em;
+  }
+  .paper-format[data-format="LNCS"] .doc-prose p[data-type="reference"] {
+    font-size: 0.9em;
+  }
+  /* While writing: large enough to read */
+  .paper-text[data-format] .doc-prose p[data-type="reference"] {
+    font-size: 0.9em;
+  }
+  .paper-text .paper-references {
+    margin-bottom: 1em;
+    user-select: none;
+  }
+
+  /* ── Pages ─────────────────────────────────────────────────────────────── */
+  /* Resumes are on these pages too (features/resume/resume.css). */
+  .paper-page {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 8.5in;
+    height: 11in;
+    padding: 1in;
+    overflow: hidden;
+    background-color: var(--color-white);
+    color: var(--color-black);
+    font-size: 12pt;
+    /* Letters as wide on the screen as on paper, so lines break alike */
+    text-rendering: geometricPrecision;
+  }
+  .paper-page[data-format="IEEE"] {
+    padding: 0.75in 0.68in 1in;
+    font-size: 10pt;
+  }
+  .paper-page[data-format="ACM"] {
+    padding: 84pt 54pt 85pt;
+    font-size: 9pt;
+  }
+  .paper-page[data-size="A4"] {
+    width: 21cm;
+    height: 29.7cm;
+  }
+  /* Leaves the 12.2 by 19.3 cm of text Springer asks for */
+  .paper-page[data-format="LNCS"] {
+    padding: 5.2cm 4.4cm;
+    font-size: 10pt;
+  }
+  .paper-page-number {
+    position: absolute;
+    top: 0.5in;
+    right: 1in;
+    line-height: 1;
+  }
+  .paper-page > .paper-front {
+    flex: none;
+    margin-bottom: 2.4em;
+  }
+  /* APA's title page: in the upper half */
+  .paper-page[data-format="APA"] .paper-front {
+    padding-top: 8em;
+  }
+
+  /* Also one column is a column here: what doesn't fit goes on beside it. */
+  .paper-page .doc-prose.paper-columns {
+    flex: 1;
+    min-height: 0;
+    columns: 1;
+    column-gap: 0.5in;
+    column-fill: auto;
+    orphans: 2;
+    widows: 2;
+  }
+  .paper-format[data-format="IEEE"] .doc-prose.paper-columns {
+    columns: 2;
+    column-gap: 0.166in;
+  }
+  .paper-format[data-format="ACM"] .doc-prose.paper-columns {
+    columns: 2;
+    column-gap: 24pt;
+  }
+  .paper-page[data-size] .doc-prose.paper-columns > :first-child {
+    margin-top: 0;
+  }
+  .paper-page:is([data-format="IEEE"], [data-format="ACM"], [data-format="LNCS"]) .paper-columns {
+    hyphens: auto;
+    text-align: justify;
+  }
+  .paper-page:is([data-format="IEEE"], [data-format="ACM"], [data-format="LNCS"]) p.paper-cut {
+    text-align-last: justify;
+  }
+  .paper-columns :is(h1, h2, h3, p[data-type="tableCaption"]) {
+    break-after: avoid;
+    break-inside: avoid;
+  }
+  .paper-columns :is(tr, pre, blockquote, [data-equation]) {
+    break-inside: avoid;
+  }
+  .doc-prose.paper-columns [data-equation] > .katex-display {
+    overflow: visible;
+  }
+  .paper-columns li.paper-continued {
+    list-style: none;
+  }
+
+  /* Printed plainly: black lines, no colours, no boxes */
+  .doc-prose.paper-columns a {
+    color: inherit;
+    text-decoration: none;
+  }
+  .doc-prose.paper-columns li::marker {
+    color: inherit;
+  }
+  .doc-prose.paper-columns blockquote {
+    padding-inline: 1.5em;
+    border: none;
+    color: inherit;
+  }
+  .doc-prose.paper-columns :is(code, pre) {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    font-family: "Courier New", monospace;
+    font-size: 0.9em;
+    line-height: inherit;
+    white-space: pre-wrap;
+  }
+  .doc-prose.paper-columns pre {
+    overflow: visible;
+    text-align: left;
+  }
+  .doc-prose.paper-columns pre code {
+    font-size: inherit;
+  }
+  .doc-prose.paper-columns table {
+    border-block: 1px solid currentColor;
+  }
+  .doc-prose.paper-columns :is(th, td) {
+    padding: 0.2em 0.5em;
+    border: none;
+    background: none;
+    color: inherit;
+    text-align: left;
+  }
+  .doc-prose.paper-columns th {
+    border-bottom: 1px solid currentColor;
+  }
+  .paper-page[data-format="IEEE"] .doc-prose.paper-columns table {
+    font-size: 0.8em;
+  }
+  .paper-page[data-format="IEEE"] .doc-prose.paper-columns :is(th, td) {
+    border: 1px solid currentColor;
+  }
+}
+
+/* KaTeX draws formulas larger than the text and equations far apart. Outside the layer, as its own
+   styles are. */
+.paper-format .katex {
+  font-size: 1.05em;
+}
+.paper-format .katex-display {
+  margin-block: 0.5em;
+}
+
+/* Where pages are laid out: in the document, so they can be measured, but never seen. */
+.paper-measure {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* The PDF: each page is a sheet of its own (print-document.ts). */
+@media print {
+  .print-page > .paper-page {
+    page: paper;
+    /* A hair less than the sheet, so rounding never adds an empty one. */
+    height: calc(11in - 1px);
+  }
+  .print-page > .paper-page[data-size="A4"] {
+    page: paper-a4;
+    height: calc(29.7cm - 1px);
+  }
+  .print-page > .paper-page:not(:last-child) {
+    break-after: page;
+  }
+
+  @page paper {
+    size: 8.5in 11in;
+    margin: 0;
+  }
+  @page paper-a4 {
+    size: 21cm 29.7cm;
+    margin: 0;
+  }
+}

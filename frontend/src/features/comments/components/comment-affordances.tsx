@@ -182,7 +182,7 @@ export function CommentAffordances({ editor, store, canComment, onAskAi }: Comme
           onClick={() => store.focusThread(marker.ids[0])}
           style={{ top: marker.top }}
           className={cn(
-            'pointer-events-auto absolute right-0 inline-flex size-6 items-center justify-center rounded-full font-mono text-micro font-semibold ring-1 sm:right-2',
+            'pointer-events-auto absolute right-0 inline-flex size-6 items-center justify-center rounded-full text-micro font-semibold ring-1 sm:right-2',
             marker.active
               ? 'bg-amber-line text-amber-deep ring-amber'
               : 'bg-amber-wash text-amber-deep ring-amber-line hover:bg-amber-line',
@@ -200,7 +200,7 @@ export function CommentAffordances({ editor, store, canComment, onAskAi }: Comme
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => start(line.range)}
           style={{ top: line.top }}
-          className="pointer-events-auto absolute left-0 inline-flex size-6 items-center justify-center rounded-full bg-canvas text-ink-muted shadow-button ring-1 ring-line hover:bg-amber-wash hover:text-amber-deep sm:left-2"
+          className="pointer-events-auto absolute left-0 inline-flex size-6 items-center justify-center rounded-full bg-canvas text-ink-muted shadow-stock hover:bg-amber-wash hover:text-amber-deep sm:left-2"
         >
           <PlusIcon className="size-3.5" />
         </button>

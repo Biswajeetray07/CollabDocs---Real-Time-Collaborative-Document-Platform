@@ -14,9 +14,9 @@ export type ActivityKind = 'document' | 'folder' | 'version' | 'comment' | 'memb
 
 export const kindTones: Record<ActivityKind, Tone> = {
   document: 'sky',
-  folder: 'amber',
+  folder: 'brand',
   version: 'cyan',
-  comment: 'coral',
+  comment: 'amber',
   member: 'grey',
   other: 'grey',
 }
@@ -105,7 +105,7 @@ export function describeActivity(event: ActivityEvent, meId: string): ActivityTe
         action: `saved a version of ${doc}`,
         detail: [number !== null ? `Version ${number}` : null, name ? `“${name}”` : null]
           .filter(Boolean)
-          .join(' · ') || null,
+          .join(', ') || null,
       }
     }
     case 'VERSION_RESTORED': {
@@ -124,7 +124,7 @@ export function describeActivity(event: ActivityEvent, meId: string): ActivityTe
         action: `deleted a saved version of ${doc}`,
         detail: [number !== null ? `Version ${number}` : null, name ? `“${name}”` : null]
           .filter(Boolean)
-          .join(' · ') || null,
+          .join(', ') || null,
       }
     }
 

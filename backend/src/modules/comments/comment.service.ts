@@ -1,5 +1,9 @@
 import { prisma } from "../../lib/prisma.js";
-import { commentRepository, CommentRepository } from "./comment.repository.js";
+import {
+  commentRepository,
+  CommentRepository,
+  MAX_REPLIES_PER_THREAD,
+} from "./comment.repository.js";
 import { documentRepository, DocumentRepository } from "../documents/document.repository.js";
 import { documentAccessService, DocumentAccessService } from "../document-access/document-access.service.js";
 import { NotFoundError, ForbiddenError, BadRequestError } from "../../errors/app.error.js";
@@ -10,13 +14,24 @@ import { activityRecorder } from "../activity/activity.recorder.js";
 const ACTIVITY_EXCERPT_LENGTH = 140;
 import {
   toCommentDTO,
+  toCommentThreadDTO,
   toPaginatedCommentsDTO,
   type CommentDTO,
+  type OpenThreadsDTO,
   type PaginatedCommentsDTO,
+  type PaginatedThreadsDTO,
 } from "./comment.dto.js";
-import type { CreateCommentInput, GetCommentsQuery, UpdateCommentInput } from "./comment.validator.js";
+import type {
+  CreateCommentInput,
+  GetCommentsQuery,
+  GetOpenThreadsQuery,
+  ResolveCommentInput,
+  UpdateCommentInput,
+} from "./comment.validator.js";
 import { decodeCommentCursor, encodeCommentCursor } from "./comment.pagination.js";
 import { collaborationHooks } from "../collaboration/collab.hooks.js";
+import { commentReplyNotifier, type CommentReplyNotifier } from "./comment.reply-notifier.js";
+import type { NotificationRecordWithActor } from "../notifications/notification.repository.js";
 
 /**
  * Comment listing input. The validated HTTP query (GetCommentsQuery) satisfies it; `limit` and
@@ -34,6 +49,7 @@ export class CommentService {
     private readonly commentRepo: CommentRepository = commentRepository,
     private readonly docRepo: DocumentRepository = documentRepository,
     private readonly docAccessService: DocumentAccessService = documentAccessService,
+    private readonly replyNotifier: CommentReplyNotifier = commentReplyNotifier,
   ) {}
 
   /**
@@ -55,6 +71,8 @@ export class CommentService {
 
     // The document's workspace, for the activity feed after the commit
     let workspaceId = null as string | null;
+    // A reply's notifications, pushed to their recipients after the commit
+    let replyNotifications: NotificationRecordWithActor[] = [];
 
     const comment = await prisma.$transaction(
       async (tx) => {
@@ -85,16 +103,43 @@ export class CommentService {
           );
         }
 
-        // 3. Insert while the lock is still held
-        return this.commentRepo.create(
-          {
-            content: input.content,
+        // 3. A reply joins an open conversation on the same document
+        if (input.parentId !== undefined) {
+          await this.assertCanReply(input.parentId, input.targetId, tx);
+        }
+
+        // 4. Insert while the lock is still held
+        let created: Awaited<ReturnType<CommentRepository["create"]>>;
+        try {
+          created = await this.commentRepo.create(
+            {
+              content: input.content,
+              authorId,
+              targetType: input.targetType,
+              targetId: input.targetId,
+              ...(input.anchor ? { anchor: input.anchor, quote: input.quote } : {}),
+              ...(input.parentId !== undefined ? { parentId: input.parentId } : {}),
+            },
+            tx,
+          );
+        } catch (error) {
+          // A reply whose conversation was deleted between the check and the insert (parent FK)
+          throw input.parentId !== undefined ? this.missingParentAsNotFound(error) : error;
+        }
+
+        // 5. A reply tells the others in the conversation, in the same transaction
+        if (input.parentId !== undefined) {
+          replyNotifications = await this.replyNotifier.createInTransaction(tx, {
+            threadId: input.parentId,
+            commentId: created.id,
             authorId,
-            targetType: input.targetType,
-            targetId: input.targetId,
-          },
-          tx,
-        );
+            documentId: input.targetId,
+            workspaceId: document.workspaceId,
+            content: input.content,
+          });
+        }
+
+        return created;
       },
       {
         maxWait: 10000,
@@ -105,6 +150,7 @@ export class CommentService {
     const dto = toCommentDTO(comment);
     // Post-commit: everyone with the document open sees the comment at once
     collaborationHooks.commentChanged(input.targetId, { type: "created", comment: dto });
+    this.replyNotifier.emit(replyNotifications);
 
     if (workspaceId) {
       const text = input.content.trim();
@@ -115,6 +161,8 @@ export class CommentService {
         documentId: input.targetId,
         data: {
           commentId: dto.id,
+          // The conversation it belongs to (itself when it starts one), so the feed can open it
+          threadId: input.parentId ?? dto.id,
           excerpt:
             text.length > ACTIVITY_EXCERPT_LENGTH
               ? `${text.slice(0, ACTIVITY_EXCERPT_LENGTH)}…`
@@ -137,27 +185,7 @@ export class CommentService {
     const cursor =
       query.cursor !== undefined ? decodeCommentCursor(query.cursor) : null;
 
-    if (query.targetType === "DOCUMENT") {
-      // SEC-08: membership-scoped, so a document in another workspace looks nonexistent
-      const document = await this.docRepo.findByIdForMember(query.targetId, userId);
-      if (!document) {
-        throw new NotFoundError("Document not found");
-      }
-
-      const access = await this.docAccessService.resolveDocumentAccess(
-        document.workspaceId,
-        query.targetId,
-        userId,
-      );
-
-      if (!access.canRead) {
-        throw new ForbiddenError(
-          "You do not have permission to view this document",
-        );
-      }
-    } else {
-      throw new BadRequestError(`Unsupported target type: ${query.targetType}`);
-    }
+    await this.assertCanReadTarget(userId, query.targetType, query.targetId);
 
     const page = await this.commentRepo.findPageByTarget(
       query.targetType,
@@ -170,6 +198,94 @@ export class CommentService {
       page.nextCursor ? encodeCommentCursor(page.nextCursor) : null,
       page.hasMore,
     );
+  }
+
+  /**
+   * Every open conversation of a document, oldest first, each with its replies: what the
+   * editor needs to show every highlight at once. Same authorization as getComments.
+   */
+  async getOpenThreads(userId: string, query: GetOpenThreadsQuery): Promise<OpenThreadsDTO> {
+    await this.assertCanReadTarget(userId, query.targetType, query.targetId);
+
+    const result = await this.commentRepo.findOpenThreads(query.targetType, query.targetId);
+    return { threads: result.items.map(toCommentThreadDTO), hasMore: result.hasMore };
+  }
+
+  /** Resolved conversations, newest first, paged like getComments (cursor decoded first). */
+  async getResolvedThreads(
+    userId: string,
+    query: ListCommentsQuery,
+  ): Promise<PaginatedThreadsDTO> {
+    const cursor =
+      query.cursor !== undefined ? decodeCommentCursor(query.cursor) : null;
+
+    await this.assertCanReadTarget(userId, query.targetType, query.targetId);
+
+    const page = await this.commentRepo.findResolvedThreadsPage(
+      query.targetType,
+      query.targetId,
+      { limit: query.limit, cursor },
+    );
+
+    return {
+      items: page.items.map(toCommentThreadDTO),
+      nextCursor: page.nextCursor ? encodeCommentCursor(page.nextCursor) : null,
+      hasMore: page.hasMore,
+    };
+  }
+
+  /**
+   * Resolves or reopens a conversation (its first comment). Anyone who may comment on the
+   * document may do either. Asking for the state it is already in changes nothing.
+   */
+  async resolveComment(
+    commentId: string,
+    userId: string,
+    input: ResolveCommentInput,
+  ): Promise<CommentDTO> {
+    const comment = await this.commentRepo.findById(commentId);
+    if (!comment) {
+      throw new NotFoundError("Comment not found");
+    }
+
+    const document = await this.getCommentDocumentForMember(comment, userId);
+
+    if (comment.parentId !== null) {
+      throw new BadRequestError("Only a conversation can be resolved, not a reply");
+    }
+
+    const access = await this.docAccessService.resolveDocumentAccess(
+      document.workspaceId,
+      comment.targetId,
+      userId,
+    );
+
+    if (!access.canComment) {
+      throw new ForbiddenError(
+        "You do not have permission to comment on this document",
+      );
+    }
+
+    if ((comment.resolvedAt !== null) === input.resolved) {
+      const current = await this.commentRepo.findByIdWithPeople(commentId);
+      if (!current) {
+        throw new NotFoundError("Comment not found");
+      }
+      return toCommentDTO(current);
+    }
+
+    let dto: CommentDTO;
+    try {
+      const updated = await this.commentRepo.setResolved(
+        commentId,
+        input.resolved ? userId : null,
+      );
+      dto = toCommentDTO(updated);
+    } catch (error) {
+      throw this.missingCommentAsNotFound(error);
+    }
+    collaborationHooks.commentChanged(comment.targetId, { type: "updated", comment: dto });
+    return dto;
   }
 
   async updateComment(
@@ -211,6 +327,10 @@ export class CommentService {
     return dto;
   }
 
+  /**
+   * Deletes a comment (a conversation's first comment takes its replies along). Authors delete
+   * their own; workspace owners and admins may delete anyone's.
+   */
   async deleteComment(
     commentId: string,
     userId: string,
@@ -222,15 +342,15 @@ export class CommentService {
 
     const document = await this.getCommentDocumentForMember(comment, userId);
 
-    if (comment.authorId !== userId) {
-      throw new ForbiddenError("You do not have permission to delete this comment");
-    }
-
     const access = await this.docAccessService.resolveDocumentAccess(
       document.workspaceId,
       comment.targetId,
       userId,
     );
+
+    if (comment.authorId !== userId && !access.canManageAccess) {
+      throw new ForbiddenError("You do not have permission to delete this comment");
+    }
 
     if (!access.canComment) {
       throw new ForbiddenError(
@@ -257,6 +377,80 @@ export class CommentService {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2025"
+    ) {
+      return new NotFoundError("Comment not found");
+    }
+    return error;
+  }
+
+  /**
+   * SEC-08 + canRead for listings: a document outside the caller's workspaces looks
+   * nonexistent (404); a member who may not read it gets 403.
+   */
+  private async assertCanReadTarget(
+    userId: string,
+    targetType: string,
+    targetId: string,
+  ): Promise<void> {
+    if (targetType !== "DOCUMENT") {
+      throw new BadRequestError(`Unsupported target type: ${targetType}`);
+    }
+
+    // SEC-08: membership-scoped, so a document in another workspace looks nonexistent
+    const document = await this.docRepo.findByIdForMember(targetId, userId);
+    if (!document) {
+      throw new NotFoundError("Document not found");
+    }
+
+    const access = await this.docAccessService.resolveDocumentAccess(
+      document.workspaceId,
+      targetId,
+      userId,
+    );
+
+    if (!access.canRead) {
+      throw new ForbiddenError(
+        "You do not have permission to view this document",
+      );
+    }
+  }
+
+  /**
+   * A reply must join an open conversation (a first comment, not resolved) on the same
+   * document, below the reply limit. A conversation on another document is reported like a
+   * missing one, so comment IDs cannot be probed across documents. Runs inside the creating
+   * transaction; the insert's foreign key then guards against the conversation vanishing.
+   * The count check is not locked: two simultaneous replies may pass one over the limit, and
+   * listings stay bounded regardless (they take at most MAX_REPLIES_PER_THREAD).
+   */
+  private async assertCanReply(
+    parentId: string,
+    documentId: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<void> {
+    const parent = await this.commentRepo.findById(parentId, tx);
+    if (!parent || parent.targetType !== "DOCUMENT" || parent.targetId !== documentId) {
+      throw new NotFoundError("Comment not found");
+    }
+    if (parent.parentId !== null) {
+      throw new BadRequestError("You can only reply to a conversation, not to a reply");
+    }
+    if (parent.resolvedAt !== null) {
+      throw new BadRequestError("Reopen the conversation to reply");
+    }
+    const replies = await this.commentRepo.countReplies(parentId, tx);
+    if (replies >= MAX_REPLIES_PER_THREAD) {
+      throw new BadRequestError(
+        `A conversation can have at most ${MAX_REPLIES_PER_THREAD} replies`,
+      );
+    }
+  }
+
+  /** P2003 on create: the parent conversation was deleted meanwhile. */
+  private missingParentAsNotFound(error: unknown): unknown {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2003"
     ) {
       return new NotFoundError("Comment not found");
     }

@@ -1,5 +1,6 @@
 import type { ActivityEventType } from "../../generated/prisma/client.js";
 import { logger } from "../../lib/logger.js";
+import { workspaceChanges } from "../workspace-events/workspace-changes.js";
 
 export interface RecordActivityInput {
   workspaceId: string;
@@ -51,15 +52,23 @@ export function registerActivitySink(next: ActivitySink): () => void {
 export const activityRecorder = {
   async record(input: RecordActivityInput): Promise<void> {
     const current = sink;
-    if (!current) return;
-    try {
-      await current.record(input);
-    } catch (err) {
-      logger.warn(
-        { err, type: input.type, workspaceId: input.workspaceId },
-        "Failed to record workspace activity",
-      );
+    let stored = false;
+    if (current) {
+      try {
+        await current.record(input);
+        stored = true;
+      } catch (err) {
+        logger.warn(
+          { err, type: input.type, workspaceId: input.workspaceId },
+          "Failed to record workspace activity",
+        );
+      }
     }
+
+    // Every recorded change is also a reason for members' open tabs to reload their lists —
+    // sent even when no sink is installed or storing failed. Sent after storing, so tabs that
+    // reload the feed on the signal see the new event.
+    workspaceChanges.notifyActivity(input.workspaceId, input.type, stored);
   },
 
   async documentSnapshot(workspaceId: string, documentId: string): Promise<DocumentSnapshot | null> {

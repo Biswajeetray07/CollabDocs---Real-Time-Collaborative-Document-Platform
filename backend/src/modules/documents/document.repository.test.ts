@@ -62,6 +62,7 @@ describe("DocumentRepository - Shared With Me", () => {
       workspaceId: "ws-1",
       folderId: null,
       name: "Quarterly Strategy Plan",
+      type: "DOCUMENT",
       createdById: "owner-user-1",
       createdAt: new Date("2026-09-01T10:00:00.000Z"),
       updatedAt: new Date("2026-10-15T12:00:00.000Z"),
@@ -96,6 +97,22 @@ describe("DocumentRepository - Shared With Me", () => {
       },
     };
     repository = new DocumentRepository();
+  });
+
+  it("escapes wildcards in names, so they only match themselves", async () => {
+    await repository.findByNameInLocation("ws-1", null, " Notes_1 ", mockClient);
+    await repository.countSharedWithMe("recipient-user-1", "100%", mockClient);
+
+    expect(mockClient.document.findFirst).toHaveBeenCalledWith({
+      where: {
+        workspaceId: "ws-1",
+        folderId: null,
+        name: { equals: "Notes\\_1", mode: "insensitive" },
+      },
+    });
+    expect(mockClient.documentAccess.count).toHaveBeenCalledWith({
+      where: sharedWhere("recipient-user-1", "100\\%"),
+    });
   });
 
   describe("findSharedWithMe()", () => {
@@ -483,6 +500,54 @@ describe("DocumentRepository.create — content initialized with the document (A
     expect(vi.mocked(prisma.document.create)).not.toHaveBeenCalled();
     // Return behavior is unchanged: the created document itself
     expect(result).toBe(created);
+  });
+
+  it("stores the document's type when one is given", async () => {
+    const tx = { document: { create: vi.fn().mockResolvedValue(created) } };
+
+    await repository.create({ ...input, type: "ROADMAP" }, tx as any);
+
+    expect(tx.document.create).toHaveBeenCalledWith({
+      data: { ...expectedArgs.data, type: "ROADMAP" },
+    });
+  });
+
+  it("starts a PRD with its sections, each with an empty line or requirement to write in", async () => {
+    const tx = { document: { create: vi.fn().mockResolvedValue(created) } };
+
+    await repository.create({ ...input, type: "PRD" }, tx as any);
+
+    const { content, revision } = tx.document.create.mock.calls[0][0].data.content.create;
+    expect(revision).toBe(1);
+    expect(content.type).toBe("doc");
+    expect(content.content.slice(0, 2)).toEqual([
+      { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Problem" }] },
+      { type: "paragraph" },
+    ]);
+    const headings = content.content.filter((node: any) => node.type === "heading");
+    expect(headings.map((node: any) => node.content[0].text)).toEqual([
+      "Problem",
+      "Goals",
+      "Non-goals",
+      "Users",
+      "Requirements",
+      "Success metrics",
+      "Milestones",
+      "Open questions",
+    ]);
+    const lists = content.content.filter((node: any) => node.type === "requirementList");
+    expect(lists).toEqual([
+      {
+        type: "requirementList",
+        content: [
+          {
+            type: "requirement",
+            attrs: { number: 1, priority: "MUST", status: "TODO" },
+            content: [{ type: "paragraph" }],
+          },
+        ],
+      },
+    ]);
   });
 
   it("uses the same nested create on the default client", async () => {

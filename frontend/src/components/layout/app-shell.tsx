@@ -44,7 +44,6 @@ import { DocumentTree } from '@/features/documents/components/document-tree'
 import { NotificationBell } from '@/features/notifications/components/notification-bell'
 import { ConnectionStatus } from '@/features/realtime/connection-status'
 import { SidebarSearch } from '@/features/search/components/sidebar-search'
-import type { SearchScope } from '@/features/search/types'
 import { WorkspaceSwitcher } from '@/features/workspaces/components/workspace-switcher'
 import { useNavWorkspaceId } from '@/features/workspaces/last-workspace'
 import { useWorkspaceIdInUrl } from '@/features/workspaces/queries'
@@ -208,7 +207,7 @@ function ShellFrame() {
    * (Ctrl/⌘+K focuses it; outside a workspace it opens the search of all workspaces instead).
    * All workspaces: the top bar's dialog (Ctrl/⌘+Shift+F).
    */
-  const [searchScope, setSearchScope] = useState<SearchScope | null>(null)
+  const [searchOpen, setSearchOpen] = useState(false)
   const [sidebarSearch, setSidebarSearch] = useState('')
   const [focusSidebarSearch, setFocusSidebarSearch] = useState(false)
   const navDocked = useMediaQuery(PANEL_DOCKS)
@@ -223,7 +222,7 @@ function ShellFrame() {
 
   function searchHere() {
     if (!navWorkspaceId) {
-      setSearchScope('all')
+      setSearchOpen(true)
       return
     }
     // The box has to be on screen: open the drawer, or widen the narrowed navigation.
@@ -232,7 +231,7 @@ function ShellFrame() {
     setFocusSidebarSearch(true)
   }
 
-  const searchEverywhere = useCallback(() => setSearchScope('all'), [])
+  const searchEverywhere = useCallback(() => setSearchOpen(true), [])
   const sidebarSearchFocused = useCallback(() => setFocusSidebarSearch(false), [])
 
   const [showShortcuts, setShowShortcuts] = useState(false)
@@ -321,7 +320,9 @@ function ShellFrame() {
   return (
     <PanelsContext value={panelsApi}>
       <SidePanelContext value={panelHost}>
-        <div className="flex min-h-svh bg-canvas">
+        <div className="relative isolate flex min-h-svh">
+          {/* The desk under everything. Fixed, so its light stays put while pages scroll. */}
+          <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 desk" />
           {/* Shown only when reached with Tab: jumps over the navigation to the page. */}
           <a
             href="#main"
@@ -337,7 +338,7 @@ function ShellFrame() {
           {/* Desktop navigation: full, or narrowed to icons */}
           <aside
             className={cn(
-              'sticky top-0 hidden h-svh shrink-0 border-r border-line-soft bg-surface-soft lg:block',
+              'sticky top-0 hidden h-svh shrink-0 border-r border-line lg:block',
               collapsed ? 'w-14' : 'w-62',
             )}
           >
@@ -362,7 +363,7 @@ function ShellFrame() {
               />
               <aside
                 aria-label="Navigation"
-                className="absolute inset-y-0 left-0 w-72 max-w-[85%] animate-rise-in border-r border-line-soft bg-surface-soft shadow-dialog"
+                className="absolute inset-y-0 left-0 w-72 max-w-[85%] animate-rise-in border-r border-line bg-desk shadow-dialog"
               >
                 <IconButton
                   label="Close navigation"
@@ -405,7 +406,7 @@ function ShellFrame() {
            */}
           {workspaceId && (
             <div className="lg:sticky lg:top-0 lg:flex lg:h-svh lg:shrink-0 lg:py-1.5 lg:pr-1.5">
-              <div className="lg:flex lg:h-full lg:overflow-hidden lg:rounded-panel lg:bg-canvas lg:shadow-popover lg:ring-1 lg:ring-line-soft">
+              <div className="lg:flex lg:h-full lg:overflow-hidden lg:rounded-panel lg:bg-canvas lg:shadow-stock">
                 <div
                   ref={panelAreaRef}
                   style={{ '--panel-width': `${width}px` } as CSSProperties}
@@ -435,14 +436,9 @@ function ShellFrame() {
             </div>
           )}
 
-          {searchScope && (
+          {searchOpen && (
             <Suspense fallback={null}>
-              <SearchDialog
-                workspaceId={workspaceId}
-                scope={searchScope}
-                onScopeChange={setSearchScope}
-                onClose={() => setSearchScope(null)}
-              />
+              <SearchDialog workspaceId={workspaceId} onClose={() => setSearchOpen(false)} />
             </Suspense>
           )}
 
@@ -552,7 +548,7 @@ function Sidebar({
         className={({ isActive }) =>
           cn(
             'mt-auto flex items-center gap-3 rounded-field px-2 py-2 transition-colors',
-            isActive ? 'bg-canvas ring-1 ring-line-soft ring-inset' : 'hover:bg-canvas/70',
+            isActive ? 'bg-canvas shadow-edge' : 'hover:bg-canvas/70',
           )
         }
       >
@@ -614,7 +610,7 @@ function SidebarRail({ onExpand, onSearch }: { onExpand: () => void; onSearch: (
         className={({ isActive }) =>
           cn(
             'mt-auto rounded-full p-0.5 transition-colors',
-            isActive ? 'ring-2 ring-line ring-inset' : 'hover:bg-canvas/70',
+            isActive ? 'ring-2 ring-line-strong ring-inset' : 'hover:bg-canvas/70',
           )
         }
       >
@@ -645,7 +641,7 @@ function RailLink({
         cn(
           'inline-flex size-10 items-center justify-center rounded-field transition-colors',
           isActive
-            ? 'bg-canvas text-ink-strong ring-1 ring-line-soft ring-inset'
+            ? 'bg-canvas text-sky-deep shadow-edge'
             : 'text-ink-muted hover:bg-canvas/70 hover:text-ink-strong',
         )
       }
@@ -677,8 +673,8 @@ function SidebarLink({
         cn(
           'flex h-9 items-center gap-2.5 rounded-field px-2.5 text-ui whitespace-nowrap transition-colors',
           isActive
-            ? 'bg-canvas font-medium text-ink-strong ring-1 ring-line-soft ring-inset'
-            : 'text-ink-muted hover:bg-canvas/70 hover:text-ink-strong',
+            ? 'bg-canvas font-medium text-ink-strong shadow-edge [&>svg]:text-sky-deep'
+            : 'text-ink hover:bg-canvas/70 hover:text-ink-strong',
         )
       }
     >
@@ -705,7 +701,7 @@ function TopBar({
   const onAccountSettings = useMatch('/settings') !== null
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line-soft bg-canvas/85 px-3 backdrop-blur sm:px-4">
+    <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-desk/85 px-3 backdrop-blur sm:px-4">
       <IconButton label="Open navigation" onClick={onOpenNav} className="-ml-1 lg:hidden">
         <MenuIcon className="size-5" />
       </IconButton>
@@ -741,7 +737,7 @@ function TopBar({
         <button
           type="button"
           onClick={onSearch}
-          className="mr-1 hidden h-8 w-56 items-center gap-2 rounded-full bg-surface-soft px-3 text-small text-ink-muted ring-1 ring-line-soft ring-inset transition-colors hover:text-ink-strong hover:ring-line md:flex xl:w-64"
+          className="mr-1 hidden h-8 w-56 items-center gap-2 rounded-field bg-canvas px-2.5 text-small text-ink-muted ring-1 ring-line ring-inset transition-colors hover:text-ink-strong hover:ring-line-strong md:flex xl:w-64"
         >
           <SearchIcon className="size-4 shrink-0" />
           <span className="min-w-0 flex-1 truncate text-left">Search all workspaces</span>
@@ -769,7 +765,7 @@ function AccountMenu({ onShowShortcuts }: { onShowShortcuts: () => void }) {
     <Menu
       label="Account menu"
       // Avatar plus a chevron in a pill, so it reads as a button and not a picture.
-      triggerClassName="flex items-center gap-1 rounded-full py-0.5 pr-2 pl-0.5 ring-1 ring-line-soft ring-inset transition-colors hover:bg-surface-soft hover:ring-line"
+      triggerClassName="flex items-center gap-1 rounded-full py-0.5 pr-2 pl-0.5 ring-1 ring-line ring-inset transition-colors hover:bg-canvas/70 hover:ring-line-strong"
       trigger={
         <>
           <Avatar id={user.id} name={user.name} email={user.email} />

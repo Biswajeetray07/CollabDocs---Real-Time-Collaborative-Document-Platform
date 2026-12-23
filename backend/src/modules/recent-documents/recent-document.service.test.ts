@@ -42,6 +42,7 @@ describe("RecentDocumentService.listRecent", () => {
         document: {
           id: DOCUMENT_ID,
           name: "Roadmap",
+          type: "ROADMAP",
           workspaceId: "ws-1",
           folderId: null,
           createdAt: CREATED_AT,
@@ -58,6 +59,7 @@ describe("RecentDocumentService.listRecent", () => {
       {
         id: DOCUMENT_ID,
         name: "Roadmap",
+        type: "ROADMAP",
         workspaceId: "ws-1",
         workspaceName: "Product",
         folderId: null,

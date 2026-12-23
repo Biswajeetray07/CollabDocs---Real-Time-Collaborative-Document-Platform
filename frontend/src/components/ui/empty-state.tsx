@@ -15,12 +15,12 @@ export function EmptyState({ icon, title, description, action, className }: Empt
   return (
     <div
       className={cn(
-        'flex flex-col items-center gap-3 rounded-card bg-surface-soft px-6 py-12 text-center',
+        'flex flex-col items-center gap-3 rounded-card bg-canvas px-6 py-12 text-center shadow-edge',
         className,
       )}
     >
       {icon && (
-        <div className="flex size-10 items-center justify-center rounded-card bg-canvas text-ink-muted ring-1 ring-line-soft ring-inset">
+        <div className="flex size-10 items-center justify-center rounded-card bg-sky-wash text-sky-deep">
           {icon}
         </div>
       )}

@@ -10,6 +10,8 @@ import type {
   DocumentAccessOverrideRemovedPayload,
   WorkspaceRoleChangedPayload,
   WorkspaceInvitationReceivedPayload,
+  CommentRepliedPayload,
+  PrdPayload,
 } from "./notification.payload.schema.js";
 
 export type {
@@ -18,6 +20,8 @@ export type {
   DocumentAccessOverrideRemovedPayload,
   WorkspaceRoleChangedPayload,
   WorkspaceInvitationReceivedPayload,
+  CommentRepliedPayload,
+  PrdPayload,
 };
 
 export type NotificationPayload =
@@ -25,7 +29,9 @@ export type NotificationPayload =
   | DocumentAccessOverrideChangedPayload
   | DocumentAccessOverrideRemovedPayload
   | WorkspaceRoleChangedPayload
-  | WorkspaceInvitationReceivedPayload;
+  | WorkspaceInvitationReceivedPayload
+  | CommentRepliedPayload
+  | PrdPayload;
 
 // ─── Discriminated Creation Input Variants (Derived from Zod Schemas) ─────
 
@@ -35,6 +41,7 @@ export type {
   CreateDocAccessOverrideRemovedInput,
   CreateWorkspaceRoleChangedInput,
   CreateWorkspaceInvitationReceivedInput,
+  CreateCommentRepliedInput,
   CreateNotificationInput,
   ValidatedCreateNotificationInput,
 } from "./notification.validator.js";
@@ -85,6 +92,8 @@ export type {
   DocAccessOverrideRemovedDTO,
   WorkspaceRoleChangedDTO,
   WorkspaceInvitationReceivedDTO,
+  CommentRepliedDTO,
+  PrdNotificationDTO,
   NotificationDTO,
 } from "./notification.dto.js";
 

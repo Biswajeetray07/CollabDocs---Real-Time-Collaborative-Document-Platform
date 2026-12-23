@@ -6,7 +6,10 @@ import type {
   RawDocumentVersionSummaryRecord,
 } from "./document-version.dto.js";
 import type { RawDocumentContentRecord } from "../document-content/document-content.dto.js";
-import { DEFAULT_LIST_VERSIONS_LIMIT } from "./document-version.validator.js";
+import {
+  DEFAULT_LIST_VERSIONS_LIMIT,
+  MAX_SAVED_VERSIONS_PER_DOCUMENT,
+} from "./document-version.validator.js";
 import { documentRepository } from "../documents/document.repository.js";
 import { isJsonEqual } from "../../lib/json-equal.js";
 
@@ -84,7 +87,16 @@ export interface ListVersionsOptions {
  */
 export type CreateVersionResult =
   | { status: "SUCCESS"; data: RawDocumentVersionRecord }
+  | { status: "NOT_FOUND" }
+  | { status: "LIMIT_REACHED" }
   | { status: "VERSION_NUMBER_CONFLICT" };
+
+/** What deleteVersion removed. */
+export interface DeletedVersion {
+  versionNumber: number;
+  kind: DocumentVersionKindDTO;
+  name: string | null;
+}
 
 export interface CreateVersionOptions {
   /** Defaults to MANUAL. */
@@ -130,6 +142,7 @@ export type RestoreVersionResult =
   | { status: "VERSION_NOT_FOUND" }
   | { status: "CONTENT_NOT_FOUND" }
   | { status: "CONTENT_CONFLICT"; currentRevision: number }
+  | { status: "LIMIT_REACHED" }
   | { status: "VERSION_NUMBER_CONFLICT" };
 
 export class DocumentVersionRepository {
@@ -291,17 +304,88 @@ export class DocumentVersionRepository {
   }
 
   /**
+   * DELETE: permanently removes one version, scoped by the compound key (documentId,
+   * versionNumber) so another document's version can never be reached. A single statement, so
+   * no transaction or document lock: a restore that already read this version keeps its copy.
+   * Returns what was deleted (for the activity entry), or null when no such version exists.
+   * Its number is never reused: new versions are numbered after the latest one.
+   */
+  async deleteVersion(
+    documentId: string,
+    versionNumber: number,
+  ): Promise<DeletedVersion | null> {
+    try {
+      return await prisma.documentVersion.delete({
+        where: { documentId_versionNumber: { documentId, versionNumber } },
+        select: { versionNumber: true, kind: true, name: true },
+      });
+    } catch (error) {
+      // P2025: the record to delete does not exist (never did, or deleted meanwhile)
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Version cap (MAX_SAVED_VERSIONS_PER_DOCUMENT): decides which versions to remove so one more
+   * saved version fits. Must run inside a transaction that holds the document lock, so two
+   * writers of the same document cannot both see room for one more.
+   *
+   * - Below the cap: nothing to remove ([]).
+   * - At or over it: the oldest removable versions, enough to make room for one. Removable means
+   *   nobody named it: an unnamed MANUAL version, or a RESTORE version (its name, "Restored from
+   *   version N", is written by the server). A MANUAL version a person named is never removed,
+   *   nor is the AUTO version (it is not counted), nor `keepVersionNumber` (the version being
+   *   restored).
+   * - Nothing removable: null. The caller refuses the write instead of growing past the cap.
+   *
+   * If fewer removable versions exist than the excess (only possible after the cap is lowered),
+   * the ones found are removed and the count still never grows.
+   */
+  private async findVersionsToPrune(
+    tx: Prisma.TransactionClient,
+    documentId: string,
+    keepVersionNumber?: number,
+  ): Promise<string[] | null> {
+    const saved = await tx.documentVersion.count({
+      where: { documentId, kind: { not: "AUTO" } },
+    });
+    const excess = saved - MAX_SAVED_VERSIONS_PER_DOCUMENT + 1;
+    if (excess <= 0) {
+      return [];
+    }
+
+    const removable = await tx.documentVersion.findMany({
+      where: {
+        documentId,
+        ...(keepVersionNumber !== undefined && {
+          versionNumber: { not: keepVersionNumber },
+        }),
+        OR: [{ kind: "MANUAL", name: null }, { kind: "RESTORE" }],
+      },
+      orderBy: { versionNumber: "asc" },
+      take: excess,
+      select: { id: true },
+    });
+
+    return removable.length > 0 ? removable.map((version) => version.id) : null;
+  }
+
+  /**
    * CREATE: Inserts an immutable historical version snapshot.
    *
-   * Version Number Allocation & Concurrency:
-   * 1. Reads the current max versionNumber for the document (defaults to 0 if none exist).
-   * 2. Calculates `nextVersionNumber = latest + 1`.
-   * 3. Attempts to insert the new immutable version record.
-   * 4. If a concurrent writer grabbed the same versionNumber, PostgreSQL raises a P2002
-   *    unique constraint violation on (documentId, versionNumber).
-   * 5. The repository catches this specific compound conflict, refetches the latest versionNumber,
-   *    and safely retries (up to MAX_VERSION_NUMBER_RETRIES attempts).
-   * 6. If retries are exhausted, it returns `{ status: "VERSION_NUMBER_CONFLICT" }`.
+   * In one transaction, holding the document lock (serializes with restores, content writes,
+   * automatic versions and other saves of the same document):
+   * 1. NOT_FOUND if the document is gone.
+   * 2. Version cap: LIMIT_REACHED (nothing written) if the document already keeps
+   *    MAX_SAVED_VERSIONS_PER_DOCUMENT versions and every one of them was named by a person;
+   *    otherwise the oldest unnamed versions over the cap are deleted (findVersionsToPrune).
+   * 3. The next versionNumber is computed before that delete, so a number is never reused.
+   * 4. A P2002 on (documentId, versionNumber) rolls the transaction back and a fresh one is
+   *    retried (up to MAX_VERSION_NUMBER_RETRIES); then `{ status: "VERSION_NUMBER_CONFLICT" }`.
+   *    The lock makes this rare, but it is kept as a safety net.
    */
   async createVersion(
     documentId: string,
@@ -309,38 +393,52 @@ export class DocumentVersionRepository {
     createdById: string | null,
     options: CreateVersionOptions = {},
   ): Promise<CreateVersionResult> {
-    let attempts = 0;
-
-    while (attempts < MAX_VERSION_NUMBER_RETRIES) {
-      attempts++;
-
-      // 1. Fetch latest version number to compute the next sequential number
-      const latestVersionNumber =
-        await this.findLatestVersionNumberByDocumentId(documentId);
-      const nextVersionNumber =
-        latestVersionNumber !== null ? latestVersionNumber + 1 : 1;
-
+    for (let attempts = 1; attempts <= MAX_VERSION_NUMBER_RETRIES; attempts++) {
       try {
-        // 2. Attempt immutable snapshot insertion
-        const created = await prisma.documentVersion.create({
-          data: {
-            documentId,
-            versionNumber: nextVersionNumber,
-            kind: options.kind ?? "MANUAL",
-            name: options.name ?? null,
-            content: content as Prisma.InputJsonValue,
-            createdById,
-          },
-          include: {
-            createdBy: {
-              select: CREATOR_SELECT,
-            },
-          },
-        });
+        return await prisma.$transaction(
+          async (tx): Promise<CreateVersionResult> => {
+            const documentExists = await documentRepository.lockForContentWrite(documentId, tx);
+            if (!documentExists) {
+              return { status: "NOT_FOUND" };
+            }
 
-        return { status: "SUCCESS", data: created };
+            const toPrune = await this.findVersionsToPrune(tx, documentId);
+            if (toPrune === null) {
+              return { status: "LIMIT_REACHED" };
+            }
+
+            const latest = await tx.documentVersion.findFirst({
+              where: { documentId },
+              orderBy: { versionNumber: "desc" },
+              select: { versionNumber: true },
+            });
+
+            if (toPrune.length > 0) {
+              await tx.documentVersion.deleteMany({ where: { id: { in: toPrune } } });
+            }
+
+            const created = await tx.documentVersion.create({
+              data: {
+                documentId,
+                versionNumber: latest ? latest.versionNumber + 1 : 1,
+                kind: options.kind ?? "MANUAL",
+                name: options.name ?? null,
+                content: content as Prisma.InputJsonValue,
+                createdById,
+              },
+              include: {
+                createdBy: {
+                  select: CREATOR_SELECT,
+                },
+              },
+            });
+
+            return { status: "SUCCESS", data: created };
+          },
+          { maxWait: 10000, timeout: 10000 },
+        );
       } catch (error) {
-        // 3. Inspect: Is this specifically our compound (documentId, versionNumber) collision?
+        // Is this specifically our compound (documentId, versionNumber) collision?
         if (this.isVersionNumberConflict(error)) {
           if (attempts < MAX_VERSION_NUMBER_RETRIES) {
             continue;
@@ -348,7 +446,7 @@ export class DocumentVersionRepository {
           return { status: "VERSION_NUMBER_CONFLICT" };
         }
 
-        // 4. Any other error (database disconnect, foreign key violation) is rethrown
+        // Any other error (database disconnect, foreign key violation) is rethrown
         throw error;
       }
     }
@@ -453,6 +551,8 @@ export class DocumentVersionRepository {
    *   restoring version N"), replacing the previous AUTO, unless it is empty or already equals
    *   the restored content or the latest version.
    * - The restore snapshot has kind RESTORE and is named "Restored from version N".
+   * - Version cap (findVersionsToPrune): the oldest unnamed versions over the cap are deleted
+   *   before the RESTORE insert; LIMIT_REACHED (nothing written) when every kept version is named.
    */
   async restoreVersion(
     documentId: string,
@@ -485,6 +585,13 @@ export class DocumentVersionRepository {
 
           if (!targetVersion) {
             return { status: "VERSION_NOT_FOUND" };
+          }
+
+          // 1a. Version cap, decided before anything is written: a refusal leaves the document
+          //     untouched. The restored version itself is never removed.
+          const toPrune = await this.findVersionsToPrune(tx, documentId, targetVersionNumber);
+          if (toPrune === null) {
+            return { status: "LIMIT_REACHED" };
           }
 
           // 1b. The content about to be replaced (kept as the AUTO version below). The
@@ -571,6 +678,11 @@ export class DocumentVersionRepository {
               });
               nextVersionNumber++;
             }
+          }
+
+          // 4c. Make room under the version cap (numbers were computed above, so none is reused)
+          if (toPrune.length > 0) {
+            await tx.documentVersion.deleteMany({ where: { id: { in: toPrune } } });
           }
 
           // 5. Insert the restore history milestone snapshot

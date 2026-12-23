@@ -14,18 +14,18 @@ function isNewer(a: ChatMessage, b: ChatMessage): boolean {
  * Adds a message, or replaces the copy already there. The sender's own message comes twice (in
  * the answer to sending it and in the live event, in either order) and a deletion comes from
  * both sides too, so everything is matched by id. Returns whether it was new here. A chat not
- * loaded yet is left alone: it loads fresh when opened.
+ * loaded yet is left alone (it loads fresh when opened), and any message is new to it.
  */
 export function upsertMessage(
   queryClient: QueryClient,
   workspaceId: string,
   message: ChatMessage,
 ): boolean {
-  let added = false
+  let replaced = false
   queryClient.setQueryData<Pages>(chatKeys.messages(workspaceId), (data) => {
     if (!data || data.pages.length === 0) return data
 
-    const replaced = data.pages.some((page) => page.messages.some((m) => m.id === message.id))
+    replaced = data.pages.some((page) => page.messages.some((m) => m.id === message.id))
     if (replaced) {
       return {
         ...data,
@@ -36,7 +36,6 @@ export function upsertMessage(
       }
     }
 
-    added = true
     const [first, ...rest] = data.pages
     const index = first.messages.findIndex((m) => isNewer(message, m))
     const messages =
@@ -45,7 +44,7 @@ export function upsertMessage(
         : [...first.messages.slice(0, index), message, ...first.messages.slice(index)]
     return { ...data, pages: [{ ...first, messages }, ...rest] }
   })
-  return added
+  return !replaced
 }
 
 export function bumpUnread(queryClient: QueryClient, workspaceId: string) {

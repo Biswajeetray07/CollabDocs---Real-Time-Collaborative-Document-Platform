@@ -5,10 +5,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # Errors name the setting that is wrong, never its value: they end up in the logs.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     nvidia_api_key: SecretStr
     nvidia_base_url: str | None = None
+
+    # Without it, everything is answered by the NVIDIA models.
+    groq_api_key: SecretStr | None = None
 
     ai_model: str
     ai_fallback_model: str | None = None
@@ -22,9 +26,10 @@ class Settings(BaseSettings):
     express_api_url: str = "http://127.0.0.1:5000"
 
     max_document_chars: int = 120_000
-    request_timeout_seconds: int = 120
+    # Drafting a large roadmap can take a minute or two.
+    request_timeout_seconds: int = 240
 
-    @field_validator("nvidia_base_url", "ai_fallback_model", mode="before")
+    @field_validator("nvidia_base_url", "groq_api_key", "ai_fallback_model", mode="before")
     @classmethod
     def empty_as_none(cls, value: object) -> object:
         return None if value == "" else value

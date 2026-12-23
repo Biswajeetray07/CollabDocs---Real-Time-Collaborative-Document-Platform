@@ -13,6 +13,11 @@ import {
   listVersionsQuerySchema,
   documentIdParamSchema,
 } from "./document-version.validator.js";
+import {
+  deleteVersionUserLimit,
+  restoreVersionUserLimit,
+  saveVersionUserLimit,
+} from "./document-version.rate-limits.js";
 
 const router = Router();
 
@@ -22,6 +27,7 @@ router.use(authenticate);
 // 1. POST /api/documents/:documentId/versions — Create an explicit version checkpoint
 router.post(
   "/:documentId/versions",
+  saveVersionUserLimit,
   validateParams(documentIdParamSchema),
   validate(createVersionSchema),
   documentVersionController.createVersion,
@@ -45,9 +51,18 @@ router.get(
 // 4. POST /api/documents/:documentId/versions/:versionNumber/restore — Restore a historical version
 router.post(
   "/:documentId/versions/:versionNumber/restore",
+  restoreVersionUserLimit,
   validateParams(versionNumberParamSchema),
   validate(restoreVersionSchema),
   documentVersionController.restoreVersion,
+);
+
+// 5. DELETE /api/documents/:documentId/versions/:versionNumber — Delete one version (owners and admins)
+router.delete(
+  "/:documentId/versions/:versionNumber",
+  deleteVersionUserLimit,
+  validateParams(versionNumberParamSchema),
+  documentVersionController.deleteVersion,
 );
 
 export const documentVersionRouter = router;

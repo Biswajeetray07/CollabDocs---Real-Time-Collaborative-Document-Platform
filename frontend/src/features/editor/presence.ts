@@ -8,18 +8,19 @@ export interface Person {
 }
 
 /**
- * Caret and avatar colours: the app's accents, darkened where needed so white name labels stay
- * readable, then their deep shades. `#rrggbb` only: the caret extension refuses anything else.
+ * Caret and avatar colours. None of these is the interface's own teal or coral, and white name
+ * labels stay readable on all of them. `#rrggbb` only: the caret extension refuses anything
+ * else.
  */
-const PRESENCE_COLORS = [
-  '#0e95a3', // cyan
-  '#c27c00', // amber
-  '#e0435a', // coral
-  '#0a86c4', // sky
-  '#075c64', // cyan, deep
-  '#8a5300', // amber, deep
-  '#8a1630', // coral, deep
-  '#005a89', // sky, deep
+export const PRESENCE_COLORS = [
+  '#6b7a1f', // olive
+  '#7c569e', // plum
+  '#86690f', // ochre
+  '#3b6ea5', // blue
+  '#3d7a4c', // green
+  '#a64d79', // rose
+  '#5b5fa8', // indigo
+  '#4f6b78', // slate
 ] as const
 
 /** The same person gets the same colour on every screen. */

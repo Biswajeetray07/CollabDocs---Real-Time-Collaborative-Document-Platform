@@ -2,7 +2,7 @@ import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-q
 import { documentsApi, foldersApi } from './api'
 import { documentKeys } from './queries'
 import { buildTree, folderAndDescendants } from './tree'
-import type { DocumentItem, Folder } from './types'
+import type { DocumentItem, DocumentType, Folder } from './types'
 
 /*
  * Every write updates the cached lists from the server's answer, so the sidebar tree, the
@@ -121,12 +121,10 @@ export function forgetFolder(qc: QueryClient, workspaceId: string, folderId: str
 
 // ─── Documents ───────────────────────────────────────────────────────────────
 
-export const UNTITLED_DOCUMENT = 'Untitled document'
-
 export function useCreateDocument(workspaceId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (input: { name: string; folderId: string | null }) =>
+    mutationFn: (input: { name: string; folderId: string | null; type?: DocumentType }) =>
       documentsApi.create(workspaceId, input),
     onSuccess: (document) => storeDocument(qc, document),
   })

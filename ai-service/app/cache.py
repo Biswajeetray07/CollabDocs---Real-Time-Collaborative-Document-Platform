@@ -24,16 +24,17 @@ class AnswerCache:
         self.ttl_seconds = ttl_seconds
         self.max_entries = max_entries
         self._clock = clock
-        self._entries: OrderedDict[str, tuple[float, str, list[str]]] = OrderedDict()
+        self._entries: OrderedDict[str, tuple[float, str, list[str], str | None]] = OrderedDict()
         self.hits = 0
         self.misses = 0
 
     @staticmethod
     def can_cache(request: ChatRequest) -> bool:
         """Cards whose answer depends only on the request. Cards that load comments or versions
-        are not cached: those can change while the document text stays the same."""
+        are not cached: those can change while the document text stays the same. Nor are answers
+        made with a tool, which are more than the text and buttons kept here."""
         card = SKILL_CARDS.get(request.card or "")
-        return card is not None and card.context is None
+        return card is not None and card.context is None and card.tool is None
 
     @staticmethod
     def key(request: ChatRequest) -> str:
@@ -42,17 +43,18 @@ class AnswerCache:
         payload["prompt_version"] = PROMPT_VERSION
         return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
-    def get(self, key: str) -> tuple[str, list[str]] | None:
+    def get(self, key: str) -> tuple[str, list[str], str | None] | None:
+        """The text, its buttons and the model that wrote it."""
         entry = self._entries.get(key)
         if entry is None or entry[0] < self._clock():
             self._entries.pop(key, None)
             self.misses += 1
             return None
         self.hits += 1
-        return entry[1], entry[2]
+        return entry[1], entry[2], entry[3]
 
-    def put(self, key: str, text: str, actions: list[str]) -> None:
-        self._entries[key] = (self._clock() + self.ttl_seconds, text, actions)
+    def put(self, key: str, text: str, actions: list[str], model: str | None = None) -> None:
+        self._entries[key] = (self._clock() + self.ttl_seconds, text, actions, model)
         self._entries.move_to_end(key)
         while len(self._entries) > self.max_entries:
             self._entries.popitem(last=False)

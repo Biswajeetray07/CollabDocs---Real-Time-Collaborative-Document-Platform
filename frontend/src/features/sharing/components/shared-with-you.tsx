@@ -1,8 +1,8 @@
 import { Link } from 'react-router'
-import { DocumentIcon } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Eyebrow } from '@/components/ui/eyebrow'
 import { Tag } from '@/components/ui/tag'
+import { DocumentTypeIcon } from '@/features/documents/components/document-type-icon'
 import { documentUrl } from '@/features/documents/paths'
 import { useWorkspaces } from '@/features/workspaces/queries'
 import { formatShortDate } from '@/lib/format'
@@ -65,10 +65,10 @@ function SharedCard({
   return (
     <Link
       to={documentUrl(document.workspaceId, document.documentId)}
-      className="flex h-full items-start gap-3 rounded-card bg-canvas p-3 ring-1 ring-line-soft ring-inset transition-shadow hover:ring-line-strong"
+      className="flex h-full items-start gap-3 rounded-card bg-canvas p-3 shadow-edge transition-shadow hover:shadow-stock"
     >
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-field bg-cyan-wash text-cyan-deep">
-        <DocumentIcon className="size-4" />
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-field bg-sky-wash text-sky-deep">
+        <DocumentTypeIcon type={document.type} className="size-4" />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="truncate text-ui font-medium text-ink-strong">{document.name}</span>
@@ -80,7 +80,7 @@ function SharedCard({
         </span>
         <span className="flex flex-wrap items-center gap-2">
           <Tag tone={accessTones[document.permission]}>{accessLabels[document.permission]}</Tag>
-          <span className="font-mono text-caption text-ink-faint">
+          <span className="text-caption text-ink-faint">
             {formatShortDate(document.sharedAt)}
           </span>
         </span>

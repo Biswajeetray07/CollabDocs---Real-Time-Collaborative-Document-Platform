@@ -55,7 +55,7 @@ export function SidePanel({ title, icon, active = true, onClose, children }: Sid
         )}
       >
         {/* Small screens. On large ones the side window's tabs name the panel and close it. */}
-        <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-line-soft px-4 lg:hidden">
+        <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-line px-4 lg:hidden">
           <h2 className="flex min-w-0 items-center gap-2 text-subheading">
             {icon && <span className="text-ink-muted">{icon}</span>}
             <span className="truncate">{title}</span>

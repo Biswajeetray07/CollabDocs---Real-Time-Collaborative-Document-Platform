@@ -272,6 +272,13 @@ export class CollabSession {
   }
 
   private joinSucceeded(data: JoinData) {
+    if (!data.canEdit && (this.needsResync || this.queued.length > 0)) {
+      // Made read-only while offline: what was typed since is refused, so take the server's copy.
+      this.canEdit = false
+      this.reset()
+      return
+    }
+
     const update = toBytes(data.update)
     if (update) Y.applyUpdate(this.doc, update, REMOTE)
 

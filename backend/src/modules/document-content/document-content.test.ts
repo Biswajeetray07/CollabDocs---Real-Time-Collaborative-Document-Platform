@@ -68,6 +68,7 @@ function makeDocument(overrides?: { id?: string; workspaceId?: string }) {
     id: overrides?.id ?? DOCUMENT_ID,
     workspaceId: overrides?.workspaceId ?? WORKSPACE_ID,
     name: "Test Doc",
+    type: "DOCUMENT" as const,
     folderId: null,
     createdById: ACTOR_USER_ID,
     createdAt: NOW,

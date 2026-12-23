@@ -114,6 +114,7 @@ function makeDocument(documentId: string = DOCUMENT_ID) {
     id: documentId,
     workspaceId: WORKSPACE_ID,
     name: "Test Doc",
+    type: "DOCUMENT" as const,
     folderId: null,
     createdById: ACTOR_USER_ID,
     createdAt: NOW,

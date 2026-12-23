@@ -8,7 +8,7 @@ import { notificationService, NotificationService } from "../notifications/notif
 import { notificationSocketEmitter, type NotificationSocketEmitterInterface } from "../notifications/notification.socket-emitter.js";
 import type { NotificationRecordWithActor } from "../notifications/notification.repository.js";
 import { workspaceRepository, WorkspaceRepository } from "../workspace/workspace.repository.js";
-import { toDocumentAccessDTO,type DocumentMemberAccessDTO,type DocumentAccessDTO,type WorkspaceRole,type DocumentRole,type EffectiveAccess,type AccessSource,} from "./document-access.dto.js";
+import { toDocumentAccessDTO,type DocumentMemberAccessDTO,type DocumentAccessDTO,type MyDocumentAccessDTO,type WorkspaceRole,type DocumentRole,type EffectiveAccess,type AccessSource,} from "./document-access.dto.js";
 import type { SetDocumentAccessInput } from "./document-access.validator.js";
 import { NotFoundError, ForbiddenError, BadRequestError, ConflictError } from "../../errors/app.error.js";
 import { collaborationHooks } from "../collaboration/collab.hooks.js";
@@ -708,6 +708,33 @@ export class DocumentAccessService {
     collaborationHooks.memberAccessChanged(workspaceId, targetUserId);
 
     return result;
+  }
+
+  /**
+   * The actor's own access to a document (GET .../access/me). Same resolver as every
+   * authorization check, so the answer matches what the server enforces.
+   * Non-member → 404 "Workspace not found"; document missing or in another workspace → 404.
+   */
+  async getMyDocumentAccess(
+    workspaceId: string,
+    documentId: string,
+    actorUserId: string,
+  ): Promise<MyDocumentAccessDTO> {
+    const access = await this.resolveDocumentAccess(workspaceId, documentId, actorUserId);
+    return {
+      workspaceRole: access.workspaceRole,
+      documentRole: access.documentRole,
+      effectiveAccess: access.effectiveAccess,
+      accessSource: access.accessSource,
+      canRead: access.canRead,
+      canComment: access.canComment,
+      canEdit: access.canEdit,
+      canShare: access.canShare,
+      canManageAccess: access.canManageAccess,
+      canRename: access.canRename,
+      canMove: access.canMove,
+      canDelete: access.canDelete,
+    };
   }
 
   /**

@@ -4,17 +4,21 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
 export type ButtonSize = 'sm' | 'md' | 'lg'
 
 const base =
-  'inline-flex shrink-0 items-center justify-center gap-2 rounded-full font-sans font-semibold whitespace-nowrap select-none transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50'
+  'inline-flex shrink-0 items-center justify-center gap-2 rounded-card font-sans font-medium whitespace-nowrap select-none transition-[translate,background-color,color] duration-150 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50'
+
+/** A card of paper: it lifts a little under the mouse and goes down when pressed. */
+const pressed = 'hover:-translate-y-px active:translate-y-px'
 
 const variants: Record<ButtonVariant, string> = {
-  // The one filled action per view.
-  primary: 'bg-primary text-on-primary shadow-button hover:bg-primary-hover',
-  // Outlined pill beside the primary action.
-  secondary: 'bg-canvas text-ink-strong ring-1 ring-inset ring-line-strong hover:bg-surface-soft',
+  // The one filled action per view: dark ink.
+  primary: `bg-primary text-on-primary shadow-button hover:bg-primary-hover ${pressed}`,
+  // A card of paper beside the primary action.
+  secondary: `bg-canvas text-ink-strong shadow-stock hover:bg-surface-mist ${pressed}`,
   // Quiet actions in toolbars and menus.
-  ghost: 'text-ink hover:bg-surface-soft hover:text-ink-strong',
-  // Destructive actions: outlined in deep coral, never a big red block.
-  danger: 'bg-canvas text-coral-deep ring-1 ring-inset ring-coral-line hover:bg-coral-wash',
+  // A wash of ink, so it shows on paper and on the desk alike.
+  ghost: 'text-ink hover:bg-ink-strong/6 hover:text-ink-strong',
+  // Destructive actions: paper with deep red text, never a big red block.
+  danger: `bg-canvas text-coral-deep shadow-stock hover:bg-coral-wash ${pressed}`,
 }
 
 const sizes: Record<ButtonSize, string> = {

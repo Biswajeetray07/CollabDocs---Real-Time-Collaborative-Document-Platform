@@ -74,6 +74,32 @@ export class NotificationRepository {
   }
 
   /**
+   * Persists several notifications in a single INSERT on the caller's transaction, returning
+   * them with the same safe actor projection as createNotification (for post-commit delivery).
+   * Validation and self-notification filtering are the service's job.
+   */
+  async createNotifications(
+    tx: Prisma.TransactionClient,
+    inputs: readonly CreateNotificationInput[],
+  ): Promise<NotificationRecordWithActor[]> {
+    return tx.notification.createManyAndReturn({
+      data: inputs.map((input) => ({
+        eventType: input.eventType,
+        recipientId: input.recipientId,
+        actorId: input.actorId,
+        workspaceId: input.workspaceId,
+        documentId: input.documentId ?? null,
+        data: input.data,
+      })),
+      include: {
+        actor: {
+          select: NOTIFICATION_ACTOR_SELECT,
+        },
+      },
+    });
+  }
+
+  /**
    * Retrieves a paginated list of notifications for a specific recipient using keyset pagination.
    *
    * Performance & Design Invariants:

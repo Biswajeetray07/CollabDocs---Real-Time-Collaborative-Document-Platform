@@ -63,7 +63,7 @@ export function ChatComposer({
   }
 
   return (
-    <form onSubmit={submit} className="flex shrink-0 flex-col gap-2 border-t border-line-soft p-3">
+    <form onSubmit={submit} className="flex shrink-0 flex-col gap-2 border-t border-line p-3">
       {replyTo && (
         <div className="flex items-start gap-2 rounded-field bg-surface-soft px-2.5 py-1.5">
           <div className="min-w-0 flex-1 border-l-2 border-sky pl-2 text-caption">
@@ -115,11 +115,11 @@ export function ChatComposer({
           {content.length > COUNTER_FROM && (
             <span
               className={cn(
-                'shrink-0 font-mono text-micro',
+                'shrink-0 text-caption',
                 tooLong ? 'text-coral-deep' : 'text-ink-faint',
               )}
             >
-              {content.length}/{MAX_MESSAGE_LENGTH}
+              {content.length} of {MAX_MESSAGE_LENGTH}
             </span>
           )}
         </div>
@@ -152,7 +152,7 @@ function AttachDocument({
         'inline-flex min-w-0 items-center gap-1.5 rounded-chip px-2 py-1 text-caption ring-1 ring-inset transition-colors',
         attached
           ? 'bg-sky-wash font-medium text-sky-deep ring-sky-line'
-          : 'text-ink-muted ring-line-soft hover:text-ink-strong hover:ring-line',
+          : 'text-ink-muted ring-line hover:text-ink-strong hover:ring-line-strong',
       )}
     >
       <DocumentIcon className="size-3.5 shrink-0" />

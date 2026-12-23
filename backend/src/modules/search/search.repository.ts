@@ -1,5 +1,6 @@
 import { prisma } from "../../lib/prisma.js";
-import { Prisma } from "../../generated/prisma/client.js";
+import { escapeLike } from "../../lib/like.js";
+import { Prisma, type DocumentType } from "../../generated/prisma/client.js";
 
 /** Characters of context kept before the first content match in a snippet. */
 export const SNIPPET_CONTEXT_BEFORE = 60;
@@ -16,6 +17,7 @@ export interface SearchScope {
 export interface DocumentSearchRow {
   id: string;
   name: string;
+  type: DocumentType;
   workspaceId: string;
   workspaceName: string;
   folderId: string | null;
@@ -37,26 +39,69 @@ export interface FolderSearchRow {
   updatedAt: Date;
 }
 
+/**
+ * What a search matches: "all" = names and document text (the AI assistant finds documents by
+ * topic); "name" = names only (the search bars).
+ */
+export type SearchMode = "all" | "name";
+
 /** ILIKE pattern matching `term` literally anywhere (`\`, `%` and `_` are escaped). */
 export function containsPattern(term: string): string {
-  return `%${term.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+  return `%${escapeLike(term)}%`;
+}
+
+/** Postgres regex matching `term` literally at the start of a word (`\m` = word start). */
+export function wordStartPattern(term: string): string {
+  return `\\m${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
+}
+
+/**
+ * Name-search ranking (lower is better): the exact name, then names starting with the term,
+ * then a word starting with it ("Hot air balloon" for "air"), then anywhere ("Repair notes").
+ */
+function nameRank(column: Prisma.Sql, term: string): Prisma.Sql {
+  return Prisma.sql`
+    CASE
+      WHEN lower(${column}) = lower(${term}::text) THEN 0
+      WHEN ${column} ILIKE ${`${escapeLike(term)}%`}::text ESCAPE '\\' THEN 1
+      WHEN ${column} ~* ${wordStartPattern(term)}::text THEN 2
+      ELSE 3
+    END
+  `;
 }
 
 /**
  * The text a person typed, from ProseMirror JSON: the `text` of every text node, in document
  * order, joined without a separator so words split by formatting ("Hello **world**") still
  * match. JSON keys and node types ("paragraph", "heading") are never part of it.
+ *
+ * A roadmap has no text nodes: its words are attributes of the things on the board (see the
+ * frontend's features/roadmap/model.ts), joined with spaces. So are the companies, cities and
+ * dates in a resume, which come before its text. `silent` (true) skips malformed items.
  */
 const DOCUMENT_TEXT_SQL = Prisma.sql`
-  array_to_string(
-    ARRAY(
-      SELECT node #>> '{}'
-      FROM jsonb_path_query(
-        COALESCE(c."content", '{}'::jsonb),
-        'strict $.** ? (@.type == "text" && exists(@.text)).text'
-      ) AS node
-    ),
-    ''
+  btrim(
+    array_to_string(
+      ARRAY(
+        SELECT node #>> '{}'
+        FROM jsonb_path_query(
+          COALESCE(c."content", '{}'::jsonb),
+          '$.content[*] ? (@.type == "topic" || @.type == "note" || @.type == "label" || @.type == "section" || @.type == "resumeEntry").attrs.keyvalue() ? (@.key == "title" || @.key == "description" || @.key == "text" || @.key == "organisation" || @.key == "place" || @.key == "dates").value',
+          '{}'::jsonb,
+          true
+        ) AS node
+      ),
+      ' '
+    ) || ' ' || array_to_string(
+      ARRAY(
+        SELECT node #>> '{}'
+        FROM jsonb_path_query(
+          COALESCE(c."content", '{}'::jsonb),
+          'strict $.** ? (@.type == "text" && exists(@.text)).text'
+        ) AS node
+      ),
+      ''
+    )
   )
 `;
 
@@ -70,7 +115,14 @@ export class SearchRepository {
    * belongs to. Name matches first, then most recently edited. Text is extracted at query time;
    * fine at this scale (add a stored plain-text column with an index if it ever is not).
    */
-  async searchDocuments(scope: SearchScope, term: string, limit: number): Promise<DocumentSearchRow[]> {
+  async searchDocuments(
+    scope: SearchScope,
+    term: string,
+    limit: number,
+    mode: SearchMode = "all",
+  ): Promise<DocumentSearchRow[]> {
+    if (mode === "name") return this.searchDocumentNames(scope, term, limit);
+
     const pattern = containsPattern(term);
 
     return prisma.$queryRaw<DocumentSearchRow[]>`
@@ -78,6 +130,7 @@ export class SearchRepository {
         SELECT
           d."id",
           d."name",
+          d."type",
           d."workspaceId",
           w."name" AS "workspaceName",
           d."folderId",
@@ -101,6 +154,7 @@ export class SearchRepository {
       SELECT
         "id",
         "name",
+        "type",
         "workspaceId",
         "workspaceName",
         "folderId",
@@ -126,9 +180,52 @@ export class SearchRepository {
     `;
   }
 
-  /** Folders whose name contains `term` (case-insensitive), most recently changed first. */
-  async searchFolders(scope: SearchScope, term: string, limit: number): Promise<FolderSearchRow[]> {
+  /**
+   * Documents whose NAME contains `term` (case-insensitive); the text is never read. Best name
+   * matches first (see nameRank), then most recently edited.
+   */
+  private async searchDocumentNames(
+    scope: SearchScope,
+    term: string,
+    limit: number,
+  ): Promise<DocumentSearchRow[]> {
+    return prisma.$queryRaw<DocumentSearchRow[]>`
+      SELECT
+        d."id",
+        d."name",
+        d."type",
+        d."workspaceId",
+        w."name" AS "workspaceName",
+        d."folderId",
+        d."updatedAt",
+        TRUE AS "nameMatch",
+        FALSE AS "contentMatch",
+        NULL::int AS "snippetStart",
+        NULL::text AS "snippetText",
+        0 AS "textLength"
+      FROM "documents" d
+      JOIN "workspaces" w ON w."id" = d."workspaceId"
+      JOIN "workspace_memberships" m
+        ON m."workspaceId" = d."workspaceId" AND m."userId" = ${scope.userId}
+      WHERE d."name" ILIKE ${containsPattern(term)}::text ESCAPE '\\'
+        ${workspaceFilter(Prisma.sql`d."workspaceId"`, scope.workspaceId)}
+      ORDER BY ${nameRank(Prisma.sql`d."name"`, term)}, d."updatedAt" DESC, d."id" ASC
+      LIMIT ${limit}
+    `;
+  }
+
+  /**
+   * Folders whose name contains `term` (case-insensitive). "all": most recently changed first;
+   * "name" (the search bars): best name matches first, like documents.
+   */
+  async searchFolders(
+    scope: SearchScope,
+    term: string,
+    limit: number,
+    mode: SearchMode = "all",
+  ): Promise<FolderSearchRow[]> {
     const pattern = containsPattern(term);
+    const rank = mode === "name" ? Prisma.sql`${nameRank(Prisma.sql`f."name"`, term)},` : Prisma.empty;
 
     return prisma.$queryRaw<FolderSearchRow[]>`
       SELECT
@@ -144,7 +241,7 @@ export class SearchRepository {
         ON m."workspaceId" = f."workspaceId" AND m."userId" = ${scope.userId}
       WHERE f."name" ILIKE ${pattern}::text ESCAPE '\\'
         ${workspaceFilter(Prisma.sql`f."workspaceId"`, scope.workspaceId)}
-      ORDER BY f."updatedAt" DESC, f."id" ASC
+      ORDER BY ${rank} f."updatedAt" DESC, f."id" ASC
       LIMIT ${limit}
     `;
   }

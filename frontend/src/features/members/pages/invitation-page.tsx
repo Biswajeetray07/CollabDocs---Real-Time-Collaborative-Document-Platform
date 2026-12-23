@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { MailIcon } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { buttonStyles } from '@/components/ui/button-styles'
-import { Eyebrow } from '@/components/ui/eyebrow'
 import { Notice } from '@/components/ui/notice'
 import { QueryError } from '@/components/ui/query-error'
 import { Spinner } from '@/components/ui/spinner'
@@ -61,10 +60,10 @@ function CardSpinner({ label }: { label: string }) {
 function Header({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <header className="flex flex-col gap-3">
-      <span className="flex size-10 items-center justify-center rounded-card bg-sky-wash text-sky-deep">
+      {/* Coral, like every invitation waiting for you. */}
+      <span className="flex size-10 items-center justify-center rounded-card bg-brand-wash text-brand-deep">
         <MailIcon className="size-5" />
       </span>
-      <Eyebrow tone="sky">Workspace invitation</Eyebrow>
       <h1 className="text-title">{title}</h1>
       {children && <div className="text-body text-ink-muted">{children}</div>}
     </header>
@@ -158,7 +157,7 @@ function OpenInvitation({ invitation }: { invitation: WorkspaceInvitation }) {
         </Button>
       </div>
 
-      <p className="text-center font-mono text-caption text-ink-faint">
+      <p className="text-center text-caption text-ink-muted">
         Expires {formatDate(invitation.expiresAt)}
       </p>
     </div>

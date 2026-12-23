@@ -65,7 +65,7 @@ export function DocumentTitle({ document, canEdit, startEditing = false }: Docum
     }
   }
 
-  const headingClass = 'text-title wrap-break-word'
+  const headingClass = 'text-display wrap-break-word'
 
   if (!canEdit) return <h1 className={headingClass}>{document.name}</h1>
 
@@ -81,7 +81,7 @@ export function DocumentTitle({ document, canEdit, startEditing = false }: Docum
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={handleKeyDown}
           onBlur={save}
-          className="w-full rounded-field bg-transparent px-1 -mx-1 outline-none ring-2 ring-sky-line"
+          className="-mx-1 w-full rounded-field bg-canvas px-1 ring-2 ring-sky outline-none"
         />
       </h1>
     )
@@ -93,7 +93,7 @@ export function DocumentTitle({ document, canEdit, startEditing = false }: Docum
         type="button"
         onClick={begin}
         title="Rename"
-        className="-mx-1 max-w-full rounded-field px-1 text-left wrap-break-word hover:bg-surface-soft focus-visible:bg-surface-soft"
+        className="-mx-1 max-w-full rounded-field px-1 text-left wrap-break-word hover:bg-ink-strong/6 focus-visible:bg-ink-strong/6"
       >
         {shownName}
       </button>

@@ -12,39 +12,26 @@ import { SearchIcon } from '@/components/icons'
 import { Kbd } from '@/components/ui/kbd'
 import { QueryError } from '@/components/ui/query-error'
 import { Spinner } from '@/components/ui/spinner'
-import { useWorkspaces } from '@/features/workspaces/queries'
 import { cn } from '@/lib/cn'
 import { formatShortDate } from '@/lib/format'
 import { useDebouncedValue } from '@/lib/use-debounced-value'
 import { useSearch } from '../queries'
 import { itemUrl, locationOf, toItems, useTreeIfAny, type SearchItem } from '../results'
-import {
-  MAX_QUERY_LENGTH,
-  MIN_QUERY_LENGTH,
-  SEARCH_DEBOUNCE_MS,
-  type SearchScope,
-} from '../types'
+import { MAX_QUERY_LENGTH, MIN_QUERY_LENGTH, SEARCH_DEBOUNCE_MS } from '../types'
 import { Highlighted, ResultIcon } from './search-result-parts'
 
 interface SearchDialogProps {
-  /** The workspace you are in, if any: "this workspace" searches it. */
+  /** The workspace you are in, if any: its results also show their folder path. */
   workspaceId: string | null
-  scope: SearchScope
-  onScopeChange: (scope: SearchScope) => void
   onClose: () => void
 }
 
 /**
- * Search, as a command palette (the top bar's "search all workspaces"): type, move with ↑/↓,
- * open with Enter. Tab narrows it to this workspace and back. Mounted while open (the shell
- * unmounts it on close). Searching just this workspace is usually done in the sidebar.
+ * The top bar's "search all workspaces", as a command palette: type, move with ↑/↓, open with
+ * Enter. Always every workspace you belong to (this workspace is searched in the sidebar).
+ * Mounted while open (the shell unmounts it on close).
  */
-export default function SearchDialog({
-  workspaceId,
-  scope,
-  onScopeChange,
-  onClose,
-}: SearchDialogProps) {
+export default function SearchDialog({ workspaceId, onClose }: SearchDialogProps) {
   const navigate = useNavigate()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -52,10 +39,7 @@ export default function SearchDialog({
   const [text, setText] = useState('')
   const query = useDebouncedValue(text.trim(), SEARCH_DEBOUNCE_MS)
 
-  // Outside a workspace there is only "all workspaces".
-  const inWorkspace = scope === 'workspace' && workspaceId !== null
-  const workspaceName = useWorkspaces().data?.find((w) => w.id === workspaceId)?.name ?? null
-  const search = useSearch(inWorkspace ? workspaceId : null, query)
+  const search = useSearch(null, query)
   const tree = useTreeIfAny(workspaceId)
 
   const results = search.data
@@ -101,17 +85,10 @@ export default function SearchDialog({
         event.preventDefault()
         open(items[active])
         break
-      case 'Tab':
-        // Tab widens or narrows the search instead of leaving the box.
-        if (workspaceId && !event.shiftKey) {
-          event.preventDefault()
-          onScopeChange(scope === 'workspace' ? 'all' : 'workspace')
-        }
-        break
     }
   }
 
-  const where = inWorkspace ? (workspaceName ?? 'this workspace') : 'all your workspaces'
+  const where = 'all your workspaces'
   const tooShort = query.length < MIN_QUERY_LENGTH
 
   let body: ReactNode
@@ -141,7 +118,7 @@ export default function SearchDialog({
   } else if (items.length === 0) {
     body = (
       <Message>
-        No documents or folders in {where} match “{results.query}”.
+        No document or folder names in {where} match “{results.query}”.
       </Message>
     )
   } else {
@@ -172,7 +149,7 @@ export default function SearchDialog({
               term={results.query}
               active={index === active}
               location={locationOf(item, {
-                showWorkspace: !inWorkspace,
+                showWorkspace: true,
                 tree: item.result.workspaceId === workspaceId ? tree : null,
               })}
               onHover={() => setActive(index)}
@@ -204,8 +181,8 @@ export default function SearchDialog({
             onChange={(event) => setText(event.target.value)}
             onKeyDown={handleKeyDown}
             maxLength={MAX_QUERY_LENGTH}
-            placeholder={inWorkspace ? 'Search this workspace' : 'Search all workspaces'}
-            aria-label={inWorkspace ? `Search ${where}` : 'Search all workspaces'}
+            placeholder="Search all workspaces"
+            aria-label="Search all workspaces"
             role="combobox"
             aria-expanded={items.length > 0}
             aria-controls={listId}
@@ -216,12 +193,6 @@ export default function SearchDialog({
           {search.isFetching && !tooShort && (
             <Spinner className="size-4 shrink-0 text-ink-faint" label="Searching" />
           )}
-          <ScopeChip
-            scope={inWorkspace ? 'workspace' : 'all'}
-            workspaceName={workspaceName}
-            canSwitch={workspaceId !== null}
-            onSwitch={() => onScopeChange(scope === 'workspace' ? 'all' : 'workspace')}
-          />
           <button
             type="button"
             onClick={onClose}
@@ -241,11 +212,6 @@ export default function SearchDialog({
           <span className="flex items-center gap-1.5">
             <Kbd>Enter</Kbd> open
           </span>
-          {workspaceId && (
-            <span className="flex items-center gap-1.5">
-              <Kbd>Tab</Kbd> {inWorkspace ? 'all workspaces' : 'this workspace'}
-            </span>
-          )}
           <span className="ml-auto flex items-center gap-1.5">
             <Kbd>Esc</Kbd> close
           </span>
@@ -261,7 +227,7 @@ function ResultGroupStart({ title, children }: { title: string | null; children:
       {title && (
         <p
           role="presentation"
-          className="px-2.5 pt-2 pb-1 font-mono text-micro font-medium tracking-widest text-ink-faint uppercase"
+          className="px-2.5 pt-2 pb-1 text-small font-medium text-ink-muted"
         >
           {title}
         </p>
@@ -283,9 +249,6 @@ interface ResultRowProps {
 }
 
 function ResultRow({ id, index, item, term, active, location, onHover, onOpen }: ResultRowProps) {
-  const isDocument = item.kind === 'document'
-  const snippet = isDocument ? item.result.snippet : null
-
   return (
     <div
       id={id}
@@ -301,56 +264,19 @@ function ResultRow({ id, index, item, term, active, location, onHover, onOpen }:
         active ? 'bg-surface-soft' : 'hover:bg-surface-soft/60',
       )}
     >
-      <ResultIcon kind={item.kind} />
+      <ResultIcon item={item} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate text-ui font-medium text-ink-strong">
             <Highlighted text={item.result.name} term={term} />
           </span>
-          <span className="shrink-0 font-mono text-micro text-ink-faint">
+          <span className="shrink-0 text-caption text-ink-faint">
             {formatShortDate(item.result.updatedAt)}
           </span>
         </span>
         <span className="truncate text-caption text-ink-muted">{location}</span>
-        {snippet && (
-          <span className="line-clamp-2 text-small text-ink">
-            <Highlighted text={snippet} term={term} />
-          </span>
-        )}
       </span>
     </div>
-  )
-}
-
-function ScopeChip({
-  scope,
-  workspaceName,
-  canSwitch,
-  onSwitch,
-}: {
-  scope: SearchScope
-  workspaceName: string | null
-  canSwitch: boolean
-  onSwitch: () => void
-}) {
-  const label = scope === 'workspace' ? `In ${workspaceName ?? 'this workspace'}` : 'All workspaces'
-
-  return (
-    <button
-      type="button"
-      disabled={!canSwitch}
-      onClick={onSwitch}
-      title={
-        canSwitch
-          ? scope === 'workspace'
-            ? 'Search all workspaces instead'
-            : 'Search only this workspace'
-          : undefined
-      }
-      className="flex h-7 max-w-40 shrink-0 items-center rounded-full bg-surface-soft px-2.5 text-caption font-semibold whitespace-nowrap text-ink-muted ring-1 ring-line-soft ring-inset transition-colors hover:text-ink-strong disabled:cursor-default disabled:hover:text-ink-muted"
-    >
-      <span className="truncate">{label}</span>
-    </button>
   )
 }
 

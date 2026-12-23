@@ -64,7 +64,7 @@ export function NotificationBell() {
         {unread > 0 && (
           <span
             aria-hidden="true"
-            className="absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-coral-deep px-1 font-mono text-micro leading-none font-semibold text-white ring-2 ring-canvas"
+            className="absolute top-0 right-0 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-brand-deep px-1 text-micro leading-none font-semibold text-white ring-2 ring-desk"
           >
             {unread > MAX_BADGE ? `${MAX_BADGE}+` : unread}
           </span>
@@ -143,7 +143,7 @@ function Inbox({ id, unread, onClose }: InboxProps) {
           All
         </TabButton>
         <TabButton selected={filter === 'unread'} onSelect={() => setFilter('unread')}>
-          Unread{unread > 0 && <span className="ml-1 font-mono text-ink-muted">{unread}</span>}
+          Unread{unread > 0 && <span className="ml-1 text-ink-muted">{unread}</span>}
         </TabButton>
       </div>
 
@@ -245,7 +245,7 @@ function NotificationItem({
       onClick={() => onOpen(notification)}
       className={cn(
         'flex w-full items-start gap-3 rounded-field px-2.5 py-2.5 text-left transition-colors hover:bg-surface-soft focus-visible:bg-surface-soft focus-visible:outline-none',
-        unread && 'bg-sky-wash/40',
+        unread && 'bg-brand-wash/60',
       )}
     >
       <Avatar
@@ -263,12 +263,12 @@ function NotificationItem({
         <span className={cn('line-clamp-2 text-small text-ink-muted', isReply && 'italic')}>
           {isReply ? `“${detail}”` : detail}
         </span>
-        <span className="truncate font-mono text-caption text-ink-faint">
-          {notification.resources.workspaceName} · {formatTimeAgo(notification.createdAt, now)}
+        <span className="truncate text-caption text-ink-faint">
+          {notification.resources.workspaceName}, {formatTimeAgo(notification.createdAt, now)}
         </span>
       </span>
       {unread && (
-        <span className="mt-2 size-2 shrink-0 rounded-full bg-sky">
+        <span className="mt-2 size-2 shrink-0 rounded-full bg-brand">
           <span className="sr-only">Unread</span>
         </span>
       )}
@@ -292,8 +292,8 @@ function TabButton({
       aria-selected={selected}
       onClick={onSelect}
       className={cn(
-        'h-8 rounded-full px-3 text-small font-semibold transition-colors',
-        selected ? 'bg-surface-soft text-ink-strong' : 'text-ink-muted hover:text-ink-strong',
+        'h-8 rounded-field px-3 text-small font-medium transition-colors',
+        selected ? 'bg-sky-wash text-sky-deep' : 'text-ink-muted hover:text-ink-strong',
       )}
     >
       {children}

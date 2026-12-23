@@ -51,7 +51,7 @@ export function MemberList({
 
   return (
     <>
-      <ul className="divide-y divide-line-soft rounded-card bg-canvas ring-1 ring-line-soft ring-inset">
+      <ul className="divide-y divide-line-soft rounded-card bg-canvas shadow-edge">
         {members.map((member) => {
           const actions = memberActions(workspace.role, user.id, member)
           const isMe = member.userId === user.id
@@ -70,7 +70,7 @@ export function MemberList({
                 )}
               </div>
               {joined && (
-                <span className="hidden font-mono text-caption text-ink-faint md:inline">
+                <span className="hidden text-caption text-ink-faint md:inline">
                   Joined {joined}
                 </span>
               )}

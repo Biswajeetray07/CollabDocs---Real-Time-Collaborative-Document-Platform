@@ -1148,6 +1148,8 @@ describe("WorkspaceChatRepository", () => {
   // ===========================================================================
 
   describe("countUnreadMessages()", () => {
+    const JOINED_AT = new Date("2026-10-31T17:00:00.000Z");
+
     it("counts all non-deleted messages from other users when user has no read state (null cursor)", async () => {
       mockClient.workspaceChatMessage.count.mockResolvedValueOnce(5);
 
@@ -1156,6 +1158,7 @@ describe("WorkspaceChatRepository", () => {
         USER_ID_1,
         null,
         null,
+        JOINED_AT,
         mockClient as any,
       );
 
@@ -1164,6 +1167,7 @@ describe("WorkspaceChatRepository", () => {
         where: {
           chatId: CHAT_ID,
           deletedAt: null, // Excludes soft-deleted
+          createdAt: { gte: JOINED_AT }, // Excludes messages from before the user joined
           OR: [
             { senderId: null }, // Includes deleted accounts
             { senderId: { not: USER_ID_1 } }, // Excludes actor's messages
@@ -1180,6 +1184,7 @@ describe("WorkspaceChatRepository", () => {
         USER_ID_1,
         DATE_T1,
         MSG_ID_1,
+        JOINED_AT,
         mockClient as any,
       );
 
@@ -1188,6 +1193,7 @@ describe("WorkspaceChatRepository", () => {
         where: {
           chatId: CHAT_ID,
           deletedAt: null,
+          createdAt: { gte: JOINED_AT },
           OR: [
             { senderId: null },
             { senderId: { not: USER_ID_1 } },
@@ -1215,6 +1221,7 @@ describe("WorkspaceChatRepository", () => {
         USER_ID_1,
         DATE_T1,
         MSG_ID_1,
+        JOINED_AT,
         mockClient as any,
       );
 
@@ -1231,6 +1238,7 @@ describe("WorkspaceChatRepository", () => {
         USER_ID_1,
         DATE_T1,
         MSG_ID_1,
+        JOINED_AT,
         mockClient as any,
       );
 
@@ -1245,6 +1253,7 @@ describe("WorkspaceChatRepository", () => {
           USER_ID_1,
           DATE_T1,
           null,
+          JOINED_AT,
           mockClient as any,
         ),
       ).rejects.toThrow(
@@ -1261,6 +1270,7 @@ describe("WorkspaceChatRepository", () => {
           USER_ID_1,
           null,
           MSG_ID_1,
+          JOINED_AT,
           mockClient as any,
         ),
       ).rejects.toThrow(
@@ -1273,13 +1283,14 @@ describe("WorkspaceChatRepository", () => {
     it("defaults to global prisma client when no client is passed", async () => {
       vi.mocked(prisma.workspaceChatMessage.count).mockResolvedValueOnce(7 as any);
 
-      const count = await repository.countUnreadMessages(CHAT_ID, USER_ID_1, null, null);
+      const count = await repository.countUnreadMessages(CHAT_ID, USER_ID_1, null, null, JOINED_AT);
 
       expect(count).toBe(7);
       expect(prisma.workspaceChatMessage.count).toHaveBeenCalledWith({
         where: {
           chatId: CHAT_ID,
           deletedAt: null,
+          createdAt: { gte: JOINED_AT },
           OR: [
             { senderId: null },
             { senderId: { not: USER_ID_1 } },

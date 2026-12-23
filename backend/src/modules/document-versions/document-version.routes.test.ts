@@ -21,6 +21,7 @@ vi.mock("./document-version.service.js", () => {
     listVersions: vi.fn(),
     getVersionByNumber: vi.fn(),
     restoreVersion: vi.fn(),
+    deleteVersion: vi.fn(),
   };
   return {
     documentVersionService: mockService,
@@ -165,6 +166,53 @@ describe("GET /api/documents/:documentId/versions — pagination defaults (API-0
     expect(await res.json()).toEqual({
       success: false,
       error: { message: error.message, statusCode: status },
+    });
+  });
+});
+
+describe("DELETE /api/documents/:documentId/versions/:versionNumber", () => {
+  function deleteVersion(versionNumber: string, headers: Record<string, string> = { Authorization: `Bearer ${validToken}` }) {
+    return fetch(`${baseUrl}/api/documents/${DOCUMENT_ID}/versions/${versionNumber}`, {
+      method: "DELETE",
+      headers,
+    });
+  }
+
+  it("passes the parsed version number to the service and returns what was deleted", async () => {
+    const deleted = { versionNumber: 3, kind: "MANUAL", name: "Final draft" };
+    mockService.deleteVersion.mockResolvedValue(deleted as never);
+
+    const res = await deleteVersion("3");
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, data: deleted });
+    expect(mockService.deleteVersion).toHaveBeenCalledWith(DOCUMENT_ID, 3, AUTH_USER_ID);
+  });
+
+  it("rejects a malformed version number with 400 before the service", async () => {
+    const res = await deleteVersion("abc");
+
+    expect(res.status).toBe(400);
+    expect(mockService.deleteVersion).not.toHaveBeenCalled();
+  });
+
+  it("requires authentication", async () => {
+    const res = await deleteVersion("3", {});
+
+    expect(res.status).toBe(401);
+    expect(mockService.deleteVersion).not.toHaveBeenCalled();
+  });
+
+  it("passes a 403 from the service through unchanged", async () => {
+    const error = new ForbiddenError("Only workspace owners and admins can delete versions");
+    mockService.deleteVersion.mockRejectedValue(error);
+
+    const res = await deleteVersion("3");
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      success: false,
+      error: { message: error.message, statusCode: 403 },
     });
   });
 });
