@@ -22,13 +22,13 @@ export const colorInfo: Record<BoardColor, ColorInfo> = {
     section: 'bg-coral-wash/60 text-coral-deep ring-coral-line',
   },
   CYAN: {
-    label: 'Teal',
+    label: 'Green',
     dot: 'bg-cyan',
     note: 'bg-cyan-line text-cyan-deep',
     section: 'bg-cyan-wash/60 text-cyan-deep ring-cyan-line',
   },
   SKY: {
-    label: 'Blue',
+    label: 'Teal',
     dot: 'bg-sky',
     note: 'bg-sky-line text-sky-deep',
     section: 'bg-sky-wash/60 text-sky-deep ring-sky-line',

@@ -30,12 +30,12 @@ export function ReceivedInvitations() {
 
       {respond.error && <Notice tone="error">{describeError(respond.error)}</Notice>}
 
-      <ul className="divide-y divide-line-soft rounded-card bg-canvas ring-1 ring-amber-line ring-inset">
+      <ul className="divide-y divide-line-soft rounded-card bg-canvas shadow-edge">
         {open.map((invitation) => {
           const busy = busyId === invitation.id
           return (
             <li key={invitation.id} className="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-5">
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-field bg-amber-wash text-amber-deep">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-field bg-brand-wash text-brand-deep">
                 <MailIcon className="size-4" />
               </span>
               <div className="flex min-w-0 flex-1 flex-col">
@@ -44,7 +44,7 @@ export function ReceivedInvitations() {
                   <RoleTag role={invitation.role} />
                 </span>
                 <span className="truncate text-caption text-ink-muted">
-                  From {invitation.inviter.name ?? invitation.inviter.email} · expires{' '}
+                  From {invitation.inviter.name ?? invitation.inviter.email}, expires{' '}
                   {formatDate(invitation.expiresAt)}
                 </span>
               </div>

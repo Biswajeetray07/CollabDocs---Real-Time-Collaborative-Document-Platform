@@ -2,7 +2,6 @@ import { useId, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
-import { Eyebrow } from '@/components/ui/eyebrow'
 import { TextField } from '@/components/ui/input'
 import { Notice } from '@/components/ui/notice'
 import { SettingsSection } from '@/components/ui/settings-section'
@@ -29,10 +28,9 @@ export default function WorkspaceSettingsPage() {
     <div className="mx-auto flex max-w-4xl flex-col gap-8">
       <div className="flex flex-col gap-2">
         <TextLink to=".." relative="path" className="self-start text-small">
-          ← {workspace.name}
+          Back to {workspace.name}
         </TextLink>
-        <Eyebrow tone="sky">Workspace settings</Eyebrow>
-        <h1 className="text-title">Settings</h1>
+        <h1 className="text-title">Workspace settings</h1>
       </div>
 
       <SettingsSection

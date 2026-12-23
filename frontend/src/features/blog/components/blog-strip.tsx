@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useEditorState, type Editor } from '@tiptap/react'
 import { EyeIcon } from '@/components/icons'
+import { bandRow, factStyles, factValue } from '@/components/ui/band-styles'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { QueryError } from '@/components/ui/query-error'
@@ -10,7 +11,7 @@ import { useBlogDetails, useUpdateBlog } from '../hooks'
 import { countWords, readingTime } from '../post-length'
 import { MAX_SUMMARY_LENGTH, MAX_TAG_LENGTH, MAX_TAGS } from '../types'
 import { BlogPreview } from './blog-preview'
-import { PublishBar } from './publish-bar'
+import { PublishActions, PublishMark, PublishStatus } from './publish-bar'
 
 interface BlogStripProps {
   workspaceId: string
@@ -24,8 +25,8 @@ interface BlogStripProps {
 }
 
 /**
- * Above a blog post's text: whether it is public, its summary and tags, how long it is, and how
- * readers see it.
+ * Above a blog post's text, in an open band like every type's: whether it is public and how
+ * long it is, then its summary and tags, and the buttons to preview and publish it.
  */
 export function BlogStrip({
   workspaceId,
@@ -42,20 +43,20 @@ export function BlogStrip({
   const details = query.data
 
   return (
-    <section
-      aria-label="Blog post details"
-      className="flex flex-col gap-3 rounded-card border border-line-soft bg-canvas px-4 py-3"
-    >
+    <section aria-label="Blog post details" className="flex flex-col gap-3">
       {details ? (
         <>
-          <PublishBar
-            workspaceId={workspaceId}
-            documentId={documentId}
-            details={details}
-            empty={words === 0}
-            canEdit={canEdit}
-            canPublish={canPublish}
-          />
+          <div className={bandRow}>
+            <PublishStatus details={details} />
+            <div className={factStyles}>
+              Length
+              <p className={factValue}>
+                {words === 1 ? '1 word' : `${words.toLocaleString()} words`}
+                {words > 0 && `, ${readingTime(words)}`}
+              </p>
+            </div>
+            <PublishMark details={details} />
+          </div>
           <SummaryField
             workspaceId={workspaceId}
             documentId={documentId}
@@ -81,14 +82,10 @@ export function BlogStrip({
         />
       ) : (
         // About as tall as what comes here, so the text below doesn't jump when it arrives.
-        <div aria-hidden="true" className="h-40" />
+        <div aria-hidden="true" className="h-48" />
       )}
 
-      <div className="flex items-center justify-between gap-3 border-t border-line-soft pt-3">
-        <p className="text-small text-ink-muted">
-          {words === 1 ? '1 word' : `${words.toLocaleString()} words`}
-          {words > 0 && ` · ${readingTime(words)}`}
-        </p>
+      <div className="flex flex-wrap items-center justify-end gap-1">
         <Button
           variant="secondary"
           size="sm"
@@ -97,6 +94,16 @@ export function BlogStrip({
         >
           Preview
         </Button>
+        {details && (
+          <PublishActions
+            workspaceId={workspaceId}
+            documentId={documentId}
+            details={details}
+            empty={words === 0}
+            canEdit={canEdit}
+            canPublish={canPublish}
+          />
+        )}
       </div>
 
       <Dialog
@@ -127,9 +134,12 @@ function SummaryField({ workspaceId, documentId, summary, canEdit }: SummaryFiel
 
   if (!canEdit) {
     return (
-      <p className={cn('text-body', summary ? 'text-ink' : 'text-ink-faint')}>
-        {summary || 'No summary yet'}
-      </p>
+      <div className={factStyles}>
+        Summary
+        <p className={cn('text-body font-normal', summary ? 'text-ink-strong' : 'text-ink-muted')}>
+          {summary || 'No summary yet'}
+        </p>
+      </div>
     )
   }
 
@@ -148,12 +158,12 @@ function SummaryField({ workspaceId, documentId, summary, canEdit }: SummaryFiel
   }
 
   return (
-    <label className="flex flex-col gap-1">
-      <span className="flex justify-between text-small text-ink-muted">
+    <label className={factStyles}>
+      <span className="flex justify-between">
         Summary
         {draft !== null && (
-          <span className="font-mono text-caption text-ink-faint">
-            {draft.length}/{MAX_SUMMARY_LENGTH}
+          <span className="font-normal text-ink-faint">
+            {draft.length} of {MAX_SUMMARY_LENGTH}
           </span>
         )}
       </span>
@@ -170,9 +180,8 @@ function SummaryField({ workspaceId, documentId, summary, canEdit }: SummaryFiel
           }
         }}
         onBlur={save}
-        className="field-sizing-content w-full resize-none rounded-chip bg-transparent text-body text-ink-strong placeholder:text-ink-faint focus-visible:outline-none"
+        className="field-sizing-content w-full resize-none rounded-field bg-canvas px-3 py-2 text-body font-normal text-ink-strong ring-1 ring-line ring-inset transition-shadow placeholder:text-ink-faint hover:ring-line-strong focus-visible:ring-2 focus-visible:ring-sky focus-visible:outline-none"
       />
     </label>
   )
 }
-

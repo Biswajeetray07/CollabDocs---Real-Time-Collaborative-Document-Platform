@@ -1,14 +1,16 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import type { JSONContent } from '@tiptap/react'
 import type { FoundReference } from '@/features/paper/found-reference'
 import { structureText } from '@/features/paper/structure'
 import { PrivateDetails } from '@/features/resume/private-details'
 import type { ProposedSubtopic } from '@/features/roadmap/proposal'
-import { getErrorMessage } from '@/lib/api/api-error'
-import { sendFeedback, streamAssistant } from './api'
+import { getErrorMessage, isApiError } from '@/lib/api/api-error'
+import { onAccessTokenChange } from '@/lib/api/token-store'
+import { savedChatsApi, sendFeedback, streamAssistant } from './api'
 import { showInDocument, type CapturedDocument, type EditResult } from './editor-bridge'
 import { chosenModel, lockModel, type ModelId } from './model-choice'
+import { titleOf, toSaved } from './saved-chat'
 import type {
   AnswerEdit,
   AnswerReferences,
@@ -21,6 +23,7 @@ import type {
   CardId,
   EditProposal,
   Rating,
+  SavedChat,
   StructureProposal,
 } from './types'
 
@@ -47,6 +50,8 @@ export interface AssistantChatState {
   messages: AssistantMessage[]
   /** An answer is on its way. */
   busy: boolean
+  /** The last save failed. */
+  unsaved: boolean
 }
 
 type Answer = Extract<AssistantMessage, { role: 'assistant' }>
@@ -56,20 +61,37 @@ const documentOf = (message: AssistantMessage) =>
   message.role === 'user' ? message.input.document?.id : message.documentId
 
 /**
- * One workspace's conversation with the assistant. Kept in memory for the session (never
- * saved), so closing and reopening the panel keeps it; "New chat" clears it.
+ * One conversation with the assistant, new or read back from the server. It is saved after every
+ * question and answer, and keeps going (and saving) while another one is shown in the panel.
  */
 export class AssistantChat {
-  private state: AssistantChatState = { messages: [], busy: false }
+  /** Changes if another tab went on with the same chat: then this one becomes a chat of its own. */
+  id: string
+  private title = ''
+  private revision = 0
+  private state: AssistantChatState = { messages: [], busy: false, unsaved: false }
   private readonly listeners = new Set<() => void>()
   private controller: AbortController | null = null
   private readonly workspaceId: string
   /** Once a resume was asked about, contact details are not sent for the rest of the chat. */
   private hidesDetails = false
-  private details = new PrivateDetails()
+  private readonly details = new PrivateDetails()
+  /** The save that is running or waiting; the next one follows it. */
+  private saving: Promise<void> = Promise.resolve()
+  private saveIsWaiting = false
+  /** Deleted, or you logged out: never saved again. */
+  private discarded = false
 
-  constructor(workspaceId: string) {
+  constructor(workspaceId: string, saved?: SavedChat) {
     this.workspaceId = workspaceId
+    this.id = saved?.id ?? crypto.randomUUID()
+    if (!saved) return
+    this.title = saved.title
+    this.revision = saved.revision
+    this.state = { ...this.state, messages: saved.messages }
+    this.hidesDetails = saved.messages.some(
+      (message) => message.role === 'user' && message.input.document?.type === 'RESUME',
+    )
   }
 
   subscribe = (listener: () => void) => {
@@ -137,12 +159,15 @@ export class AssistantChat {
       ...(fresh ? { fresh: true } : {}),
     }
     void this.run(answer.id, body, input)
+    // The question at once: a refresh before the answer is complete must not lose it.
+    void this.save()
   }
 
   /**
    * Asks the last question again. A typed question is asked about the document as it is `now`
    * (it may have changed since), and so are a paper's own cards; other cards keep the selection
-   * they were run on. `model` answers it in place of the chosen one.
+   * they were run on, unless that is no longer known (a chat read back). `model` answers it in
+   * place of the chosen one.
    */
   regenerate(now: CapturedDocument | null, model?: ModelId): void {
     if (this.state.busy) return
@@ -150,9 +175,11 @@ export class AssistantChat {
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       const message = messages[index]
       if (message.role === 'user') {
-        const { input } = message
-        const readsAnew = !input.card || READS_ANEW.has(input.card)
-        const sameDocument = readsAnew && now?.document?.id === input.document?.id
+        const { earlier, ...asked } = message.input
+        // Its document's text was not saved: without the document open, it is asked without one.
+        const input: AssistantInput = earlier ? { ...asked, document: null } : asked
+        const readsAnew = earlier || !input.card || READS_ANEW.has(input.card)
+        const sameDocument = readsAnew && now?.document?.id === asked.document?.id
         this.set({ messages: messages.slice(0, index) })
         this.send(sameDocument && now ? { ...input, ...now } : input, true, model)
         return
@@ -164,14 +191,15 @@ export class AssistantChat {
   showEdits(id: string): EditResult {
     const answer = this.state.messages.find((message) => message.id === id)
     if (answer?.role !== 'assistant' || !answer.edits || !answer.documentId) return 'closed'
-    return showInDocument(answer.documentId, answer.edits, (editId, outcome) =>
+    return showInDocument(answer.documentId, answer.edits, (editId, outcome) => {
       this.patch(id, (current) => ({
         ...current,
         edits: current.edits?.map((edit) =>
           edit.id === editId && edit.state === 'pending' ? { ...edit, state: outcome } : edit,
         ),
-      })),
-    )
+      }))
+      void this.save()
+    })
   }
 
   /** Records a 👍/👎 on an answer. Sending it is best effort: a lost rating is not worth an error. */
@@ -180,17 +208,59 @@ export class AssistantChat {
     if (answer?.role !== 'assistant' || !answer.runId || answer.rating === rating) return
     this.patch(id, (current) => ({ ...current, rating }))
     sendFeedback(this.workspaceId, answer.runId, rating).catch(() => undefined)
+    void this.save()
   }
 
   stop(): void {
     this.controller?.abort()
   }
 
-  clear(): void {
+  /** Saves the chat as it is by then. One save at a time; those asked for meanwhile are one. */
+  save(): Promise<void> {
+    if (!this.saveIsWaiting) {
+      this.saveIsWaiting = true
+      this.saving = this.saving.then(() => {
+        this.saveIsWaiting = false
+        return this.write()
+      })
+    }
+    return this.saving
+  }
+
+  /** Stops it for good. Resolves once nothing of it is being saved any more. */
+  discard(): Promise<void> {
+    this.discarded = true
     this.stop()
-    this.hidesDetails = false
-    this.details = new PrivateDetails()
-    this.set({ messages: [], busy: false })
+    return this.saving
+  }
+
+  /** It could not be deleted after all. */
+  keep(): void {
+    this.discarded = false
+  }
+
+  private async write(): Promise<void> {
+    const { messages } = this.state
+    if (this.discarded || messages.length === 0) return
+    this.title ||= titleOf(messages)
+    const chat = { title: this.title, messages: toSaved(messages) }
+    try {
+      try {
+        await this.put({ ...chat, id: this.id, revision: this.revision })
+      } catch (error) {
+        if (!isApiError(error) || error.status !== 409) throw error
+        // Another tab went on with this chat, or deleted it: neither may lose its messages.
+        this.id = crypto.randomUUID()
+        await this.put({ ...chat, id: this.id, revision: 0 })
+      }
+      this.set({ unsaved: false })
+    } catch {
+      this.set({ unsaved: true })
+    }
+  }
+
+  private async put(chat: SavedChat): Promise<void> {
+    this.revision = (await savedChatsApi.save(this.workspaceId, chat)).revision
   }
 
   private async run(id: string, body: AssistantRequest, input: AssistantInput): Promise<void> {
@@ -222,6 +292,7 @@ export class AssistantChat {
         this.controller = null
         this.set({ busy: false })
       }
+      void this.save()
     }
   }
 
@@ -358,6 +429,9 @@ function contentOf(message: AssistantMessage, hide: (text: string) => string): s
   if (message.references) {
     return `${message.content}\n\n(The user saw them with an "Apply" button. The paper as it is now shows whether they applied it.)`
   }
+  if (message.hadApply) {
+    return `${message.content}\n\n(The user saw changes to the paper with an "Apply" button. The paper as it is now shows whether they applied them.)`
+  }
   if (message.searches) {
     const searches = message.searches.map(({ words, purpose }) => `- ${words} (${purpose})`)
     return [
@@ -391,19 +465,134 @@ function contentOf(message: AssistantMessage, hide: (text: string) => string): s
   ].join('\n')
 }
 
-const chats = new Map<string, AssistantChat>()
-
-/** The conversation of a workspace (created on first use). */
-export function assistantChatFor(workspaceId: string): AssistantChat {
-  let chat = chats.get(workspaceId)
-  if (!chat) {
-    chat = new AssistantChat(workspaceId)
-    chats.set(workspaceId, chat)
-  }
-  return chat
+interface OpenChat {
+  /** The one in the panel. */
+  chat: AssistantChat
+  /** Another one is being loaded to take its place. */
+  opening: boolean
 }
 
-export function useAssistantChat(workspaceId: string): [AssistantChatState, AssistantChat] {
-  const chat = assistantChatFor(workspaceId)
-  return [useSyncExternalStore(chat.subscribe, chat.getSnapshot), chat]
+/** Your conversations in one workspace, and which of them is in the panel. */
+class AssistantChats {
+  private state: OpenChat
+  private readonly listeners = new Set<() => void>()
+  private readonly workspaceId: string
+  /** Those used in this tab. They stay as they are, with their buttons, while you look at others. */
+  private readonly used = new Set<AssistantChat>()
+  /** Only the latest choice counts, whichever loads first. */
+  private choice = 0
+  private restored = false
+
+  constructor(workspaceId: string) {
+    this.workspaceId = workspaceId
+    this.state = { chat: this.add(new AssistantChat(workspaceId)), opening: true }
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  getSnapshot = () => this.state
+
+  /** Once per page load: goes on with your last chat. */
+  async restore(): Promise<void> {
+    if (this.restored) return
+    this.restored = true
+    const { choice } = this
+    try {
+      const [last] = await savedChatsApi.list(this.workspaceId)
+      if (last && choice === this.choice) await this.open(last.id)
+    } catch {
+      // Start with an empty chat; the history shows the others, or why it cannot.
+    }
+    if (choice === this.choice) this.set({ opening: false })
+  }
+
+  async open(id: string): Promise<void> {
+    this.choice += 1
+    const { choice } = this
+    const known = this.find(id)
+    if (known) {
+      this.set({ chat: known, opening: false })
+      return
+    }
+    this.set({ opening: true })
+    try {
+      const saved = await savedChatsApi.get(this.workspaceId, id)
+      if (choice === this.choice) this.set({ chat: this.add(new AssistantChat(this.workspaceId, saved)) })
+    } finally {
+      if (choice === this.choice) this.set({ opening: false })
+    }
+  }
+
+  startNew(): void {
+    this.choice += 1
+    const isEmpty = this.state.chat.getSnapshot().messages.length === 0
+    const chat = isEmpty ? this.state.chat : this.add(new AssistantChat(this.workspaceId))
+    this.set({ chat, opening: false })
+  }
+
+  async remove(id: string): Promise<void> {
+    const known = this.find(id)
+    // First, or a save still on its way would bring it back.
+    await known?.discard()
+    try {
+      await savedChatsApi.remove(this.workspaceId, id)
+    } catch (error) {
+      known?.keep()
+      throw error
+    }
+    if (!known) return
+    this.used.delete(known)
+    if (this.state.chat === known) this.startNew()
+  }
+
+  discardAll(): void {
+    for (const chat of this.used) void chat.discard()
+  }
+
+  private find(id: string): AssistantChat | undefined {
+    return [...this.used].find((chat) => chat.id === id)
+  }
+
+  private add(chat: AssistantChat): AssistantChat {
+    this.used.add(chat)
+    return chat
+  }
+
+  private set(change: Partial<OpenChat>): void {
+    this.state = { ...this.state, ...change }
+    for (const listener of this.listeners) listener()
+  }
+}
+
+const byWorkspace = new Map<string, AssistantChats>()
+
+// Logged out: whoever logs in next in this tab must not see these chats, nor save them as theirs.
+onAccessTokenChange((token) => {
+  if (token !== null) return
+  for (const chats of byWorkspace.values()) chats.discardAll()
+  byWorkspace.clear()
+})
+
+function chatsIn(workspaceId: string): AssistantChats {
+  let chats = byWorkspace.get(workspaceId)
+  if (!chats) {
+    chats = new AssistantChats(workspaceId)
+    byWorkspace.set(workspaceId, chats)
+  }
+  return chats
+}
+
+export function useAssistantChats(workspaceId: string) {
+  const chats = chatsIn(workspaceId)
+  const { chat, opening } = useSyncExternalStore(chats.subscribe, chats.getSnapshot)
+  const state = useSyncExternalStore(chat.subscribe, chat.getSnapshot)
+
+  useEffect(() => {
+    void chats.restore()
+  }, [chats])
+
+  return { ...state, chat, chats, opening }
 }

@@ -1,3 +1,4 @@
+import { factStyles } from '@/components/ui/band-styles'
 import { Button } from '@/components/ui/button'
 import { ACCENTS, DESIGNS, FONTS, lookOf, MARGINS, SPACINGS, TEXT_SIZES } from '../designs'
 import type { ResumeDetails, ResumeStyle } from '../types'
@@ -23,26 +24,24 @@ export function CustomiseDesign({ details, onChange }: CustomiseDesignProps) {
   ]
 
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-field bg-surface-soft px-3 py-3">
-      <div
-        role="radiogroup"
-        aria-label="Colour"
-        className="flex items-center gap-2 text-small text-ink-muted"
-      >
+    <div className="flex flex-wrap items-end gap-x-6 gap-y-3 rounded-card bg-canvas p-4 shadow-edge">
+      <div role="radiogroup" aria-label="Colour" className={factStyles}>
         Colour
-        {ACCENTS.map(([color, name]) => (
-          <input
-            key={color}
-            type="radio"
-            name="resume-accent"
-            aria-label={name}
-            title={color === own.accent ? `${name} (as in the design)` : name}
-            checked={color === accent}
-            onChange={() => change({ accent: color === own.accent ? undefined : color })}
-            style={{ backgroundColor: color }}
-            className="size-5 cursor-pointer appearance-none rounded-full ring-offset-2 ring-offset-surface-soft checked:ring-2 checked:ring-sky"
-          />
-        ))}
+        <span className="flex min-h-8 items-center gap-2">
+          {ACCENTS.map(([color, name]) => (
+            <input
+              key={color}
+              type="radio"
+              name="resume-accent"
+              aria-label={name}
+              title={color === own.accent ? `${name} (as in the design)` : name}
+              checked={color === accent}
+              onChange={() => change({ accent: color === own.accent ? undefined : color })}
+              style={{ backgroundColor: color }}
+              className="size-5 cursor-pointer appearance-none rounded-full ring-offset-2 ring-offset-canvas checked:ring-2 checked:ring-sky"
+            />
+          ))}
+        </span>
       </div>
       <Choice
         label="Font"

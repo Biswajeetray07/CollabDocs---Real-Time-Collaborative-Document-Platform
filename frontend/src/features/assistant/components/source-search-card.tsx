@@ -162,7 +162,8 @@ function Result({ work, isInPaper, isAdding, disabled, onAdd }: ResultProps) {
       </a>
       <p className="text-caption wrap-anywhere text-ink-muted">
         {sourceSummary({ id: '', ...source })}
-        {citedBy > 0 && ` · cited ${citedBy.toLocaleString('en')}×`}
+        {citedBy > 0 &&
+          `. Cited ${citedBy === 1 ? 'once' : `${citedBy.toLocaleString('en')} times`}`}
       </p>
       {abstract && (
         <details>

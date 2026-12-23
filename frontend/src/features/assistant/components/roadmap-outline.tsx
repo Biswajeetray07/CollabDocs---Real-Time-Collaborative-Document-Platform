@@ -13,8 +13,8 @@ export function RoadmapOutline({ roadmap }: { roadmap: RoadmapProposal }) {
       aria-label="Drafted roadmap"
       className="flex flex-col overflow-hidden rounded-card ring-1 ring-line ring-inset"
     >
-      <p className="border-b border-line-soft bg-surface-soft px-3 py-2 text-caption font-medium text-ink-muted">
-        {named > 0 && `${named} ${named === 1 ? 'phase' : 'phases'} · `}
+      <p className="border-b border-line bg-surface-mist px-3 py-2 text-caption font-medium text-ink-muted">
+        {named > 0 && `${named} ${named === 1 ? 'phase' : 'phases'}, `}
         {count} {count === 1 ? 'topic' : 'topics'}
         {underTopic !== null && ` under “${underTopic}”`}
       </p>
@@ -23,7 +23,7 @@ export function RoadmapOutline({ roadmap }: { roadmap: RoadmapProposal }) {
         {phases.map((phase, index) => (
           <div key={index} className="flex flex-col gap-2">
             {phase.title && (
-              <h4 className="text-small font-semibold wrap-anywhere text-ink-strong">{phase.title}</h4>
+              <h4 className="text-ui wrap-anywhere">{phase.title}</h4>
             )}
             <ul className="flex flex-col gap-2.5">
               {phase.topics.map((topic, at) => (

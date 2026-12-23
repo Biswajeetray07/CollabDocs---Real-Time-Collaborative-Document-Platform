@@ -28,9 +28,9 @@ export default function UiGalleryPage() {
         <Eyebrow tone="amber">Development only</Eyebrow>
         <h1 className="text-display">Design system</h1>
         <p className="max-w-2xl text-body text-ink-muted">
-          Tokens and components every CollabDocs screen is built from. Sora for headings, Inter
-          for text, IBM Plex Mono for metadata; soft white cards, black pill actions, colour only
-          in small accents.
+          Tokens and components every CollabDocs screen is built from. Cabinet Grotesk for
+          headings, Switzer for text, IBM Plex Mono for code; white paper on a pale desk, teal
+          green for what you can act on, coral for the brand's own marks.
         </p>
       </header>
 
@@ -47,22 +47,26 @@ export default function UiGalleryPage() {
 
       <Section title="Type" eyebrow="Tokens">
         <div className="flex flex-col gap-4">
-          <p className="font-display text-display font-medium text-ink-strong">Display 32 · Sora</p>
-          <p className="font-display text-title font-medium text-ink-strong">Title 28 · Sora</p>
-          <p className="font-display text-heading font-medium text-ink-strong">Heading 20 · Sora</p>
-          <p className="font-display text-subheading font-medium text-ink-strong">
-            Subheading 18 · Sora
+          <p className="font-display text-display font-bold text-ink-strong">
+            Display 32, Cabinet Grotesk
+          </p>
+          <p className="font-display text-title font-bold text-ink-strong">
+            Title 28, Cabinet Grotesk
+          </p>
+          <p className="font-display text-heading font-bold text-ink-strong">
+            Heading 20, Cabinet Grotesk
+          </p>
+          <p className="font-display text-subheading font-bold text-ink-strong">
+            Subheading 18, Cabinet Grotesk
           </p>
           <p className="max-w-2xl text-body-lg text-ink">
-            Body large 16 · Inter. Document text uses this size with a tall line height, so long
+            Body large 16, Switzer. Document text uses this size with a tall line height, so long
             pages stay comfortable to read while several people edit them at once.
           </p>
-          <p className="text-body text-ink-muted">Body 15 · descriptions and helper copy</p>
-          <p className="text-ui text-ink">UI 14 · buttons, inputs, menus, lists</p>
-          <p className="text-small text-ink-muted">Small 13 · secondary details</p>
-          <p className="font-mono text-caption tracking-[0.1em] text-ink-muted uppercase">
-            Caption 12 · mono label · v12 · 3 min ago
-          </p>
+          <p className="text-body text-ink-muted">Body 15: descriptions and helper copy</p>
+          <p className="text-ui text-ink">UI 14: buttons, inputs, menus, lists</p>
+          <p className="text-small font-medium text-ink-muted">Small 13: labels and details</p>
+          <p className="font-mono text-caption text-ink-muted">Mono 13: code and numbers, v12</p>
         </div>
       </Section>
 
@@ -149,9 +153,9 @@ export default function UiGalleryPage() {
             <Eyebrow tone="cyan">Card</Eyebrow>
             <h3 className="text-heading">Product roadmap</h3>
             <p className="text-body text-ink-muted">
-              White sheet, faint edge, 12px corners, no shadow.
+              White sheet, thin edge, 8px corners, no shadow.
             </p>
-            <p className="font-mono text-caption text-ink-faint">Edited 3 min ago · v12</p>
+            <p className="text-caption text-ink-faint">Edited 3 min ago</p>
           </Card>
           <EmptyState
             icon={<PlusIcon className="size-5" />}

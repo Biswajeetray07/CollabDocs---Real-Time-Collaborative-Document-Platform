@@ -14,7 +14,7 @@ export function BoardMenu({ children, onDelete }: { children: ReactNode; onDelet
       // The menu is not the box: its clicks must not open or edit it.
       onClick={(event) => event.stopPropagation()}
       onDoubleClick={(event) => event.stopPropagation()}
-      className="nodrag nopan flex items-center rounded-full bg-canvas p-1 shadow-popover ring-1 ring-line"
+      className="nodrag nopan flex items-center rounded-panel bg-canvas p-1 shadow-popover"
     >
       {children}
       <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />
@@ -42,7 +42,7 @@ export function ColorButtons({
           aria-label={colorInfo[option].label}
           title={colorInfo[option].label}
           onClick={() => onChange(option)}
-          className="flex size-8 items-center justify-center rounded-full transition-colors hover:bg-surface-soft"
+          className="flex size-8 items-center justify-center rounded-field transition-colors hover:bg-surface-soft"
         >
           <span
             aria-hidden="true"

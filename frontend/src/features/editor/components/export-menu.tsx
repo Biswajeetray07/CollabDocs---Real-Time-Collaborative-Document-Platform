@@ -31,9 +31,13 @@ export function ExportMenu({ editor, name, type, makePages, paper, resume }: Exp
   const [preparing, setPreparing] = useState<'Word' | 'LaTeX' | null>(null)
 
   async function print() {
-    const content = editor.getJSON()
-    if (makePages) printElements(name, await makePages(content))
-    else printDocument(editor.schema, name, content)
+    try {
+      const content = editor.getJSON()
+      if (makePages) printElements(name, await makePages(content))
+      else printDocument(editor.schema, name, content)
+    } catch {
+      toast.error('Could not prepare the pages', 'Check your connection and try again.')
+    }
   }
 
   /** What makes the file is loaded only now. */

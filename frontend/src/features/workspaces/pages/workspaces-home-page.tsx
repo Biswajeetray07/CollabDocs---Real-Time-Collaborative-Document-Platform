@@ -12,10 +12,14 @@ import { ReceivedInvitations } from '@/features/members/components/received-invi
 import { SharedWithYou } from '@/features/sharing/components/shared-with-you'
 import { useDocumentTitle } from '@/lib/document-title'
 import { formatDate } from '@/lib/format'
+import { useMinute } from '@/lib/use-now'
 import { CreateWorkspaceDialog } from '../components/create-workspace-dialog'
 import { RoleTag } from '../components/role-tag'
 import { useWorkspaces } from '../queries'
 import type { Workspace } from '../types'
+
+/** An account's first day: "Welcome", not yet "Welcome back". */
+const NEW_FOR_MS = 24 * 60 * 60_000
 
 /** "/": every workspace you belong to. */
 export default function WorkspacesHomePage() {
@@ -23,17 +27,16 @@ export default function WorkspacesHomePage() {
   const workspaces = useWorkspaces()
   const [creating, setCreating] = useState(false)
   const firstName = user.name?.trim().split(/\s+/)[0]
+  const isNew = useMinute() - Date.parse(user.createdAt) < NEW_FOR_MS
+  const greeting = isNew ? 'Welcome' : 'Welcome back'
   useDocumentTitle('Your workspaces')
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-2">
-          <Eyebrow tone="cyan">Your workspaces</Eyebrow>
-          <h1 className="text-title">
-            {firstName ? `Welcome back, ${firstName}` : 'Welcome back'}
-          </h1>
-        </div>
+        <h1 className="text-title">
+          {firstName ? `${greeting}, ${firstName}` : greeting}
+        </h1>
         {workspaces.data && workspaces.data.length > 0 && (
           <Button icon={<PlusIcon className="size-4" />} onClick={() => setCreating(true)}>
             New workspace
@@ -68,13 +71,16 @@ export default function WorkspacesHomePage() {
           }
         />
       ) : (
-        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {workspaces.data.map((workspace) => (
-            <li key={workspace.id}>
-              <WorkspaceCard workspace={workspace} />
-            </li>
-          ))}
-        </ul>
+        <section className="flex flex-col gap-3">
+          <Eyebrow>Your workspaces</Eyebrow>
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {workspaces.data.map((workspace) => (
+              <li key={workspace.id}>
+                <WorkspaceCard workspace={workspace} />
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       <CreateWorkspaceDialog open={creating} onClose={() => setCreating(false)} />
@@ -88,11 +94,11 @@ function WorkspaceCard({ workspace }: { workspace: Workspace }) {
   return (
     <Link
       to={`/w/${workspace.id}`}
-      className="group flex h-full flex-col gap-4 rounded-card bg-canvas p-5 ring-1 ring-line-soft ring-inset transition-shadow hover:ring-line-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky"
+      className="group flex h-full flex-col gap-4 rounded-card bg-canvas p-5 shadow-edge transition-shadow hover:shadow-stock"
     >
       <div className="flex items-start justify-between gap-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-field bg-surface-soft font-display text-ui font-semibold text-ink-strong ring-1 ring-line-soft ring-inset">
-          {workspace.name.trim().charAt(0).toUpperCase() || '·'}
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-field bg-primary font-display text-body font-bold text-on-primary">
+          {workspace.name.trim().charAt(0).toUpperCase() || '?'}
         </span>
         <RoleTag role={workspace.role} />
       </div>
@@ -101,7 +107,7 @@ function WorkspaceCard({ workspace }: { workspace: Workspace }) {
           {workspace.name}
         </span>
         {updated && (
-          <span className="font-mono text-caption text-ink-faint">Updated {updated}</span>
+          <span className="text-caption text-ink-faint">Updated {updated}</span>
         )}
       </div>
     </Link>

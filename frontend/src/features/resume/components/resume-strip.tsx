@@ -65,7 +65,7 @@ export function ResumeStrip({
       )
     }
     // About as tall as what comes here, so the text below doesn't jump when it arrives.
-    return <div aria-hidden="true" className="h-70 rounded-card border border-line-soft bg-canvas" />
+    return <div aria-hidden="true" className="h-64" />
   }
 
   /** They are typed and shown without "https://", and saved as whole addresses. */
@@ -88,11 +88,9 @@ export function ResumeStrip({
   }
 
   return (
-    <section
-      aria-label="Design and contact details"
-      className="flex flex-col gap-3 rounded-card border border-line-soft bg-canvas px-4 py-3"
-    >
-      <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1">
+    // An open band between the title and the sheet, like every type's.
+    <section aria-label="Design and contact details" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-end gap-x-8 gap-y-3 border-b border-line pb-3">
         <Choice
           label="Design"
           value={details.design}
@@ -117,7 +115,7 @@ export function ResumeStrip({
             Customise
           </Button>
         )}
-        <p className="text-small text-ink-faint">
+        <p className="flex min-h-8 min-w-0 flex-1 basis-48 items-center text-small text-ink-muted">
           {`${DESIGNS[details.design].usedFor}. See it in Page view.`}
         </p>
       </div>
@@ -148,8 +146,8 @@ export function ResumeStrip({
         canEdit={canEdit}
         onChange={saveLinks}
       />
-      <div className="flex items-start justify-between gap-3 border-t border-line-soft pt-3">
-        <p className="min-w-0 pt-1 text-small text-ink-faint">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="min-w-0 flex-1 basis-64 text-small text-ink-muted">
           These are printed at the top of the resume. They are never sent to the assistant.
         </p>
         <Button variant="secondary" size="sm" onClick={() => void check()}>

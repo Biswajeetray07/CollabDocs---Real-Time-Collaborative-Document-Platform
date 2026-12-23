@@ -81,7 +81,7 @@ function AuthorsForm({ authors, onSave, onClose }: Omit<AuthorsDialogProps, 'ope
     <form onSubmit={submit} className="flex flex-col gap-4">
       <ol className="flex max-h-[50svh] flex-col gap-3 overflow-y-auto p-0.5">
         {rows.map((row, index) => (
-          <li key={row.id} className="flex flex-col gap-2 rounded-card p-3 ring-1 ring-line-soft ring-inset">
+          <li key={row.id} className="flex flex-col gap-2 rounded-card p-3 ring-1 ring-line ring-inset">
             <div className="flex items-center justify-between">
               <span className="text-small font-medium text-ink-muted">Author {index + 1}</span>
               <div className="flex items-center gap-1">

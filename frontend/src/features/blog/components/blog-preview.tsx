@@ -17,7 +17,7 @@ export function BlogPreview({ editor, name, details, words }: BlogPreviewProps) 
   const [content] = useState(() => editor.getJSON())
 
   return (
-    <div className="border-t border-line-soft pt-6 sm:px-6">
+    <div className="border-t border-line pt-6 sm:px-6">
       <PostArticle
         title={name}
         summary={details?.summary ?? ''}

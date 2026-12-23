@@ -24,9 +24,6 @@ export function PageError() {
       role="alert"
       className="mx-auto flex max-w-md flex-col items-center gap-4 py-16 text-center"
     >
-      <p className="font-mono text-caption tracking-widest text-ink-faint uppercase">
-        {stale ? 'Update' : 'Something went wrong'}
-      </p>
       <h1 className="text-title">
         {stale ? 'A new version is available' : 'This page hit a problem'}
       </h1>

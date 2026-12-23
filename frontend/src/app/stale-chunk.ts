@@ -2,6 +2,7 @@
 export function isStaleChunkError(error: unknown): boolean {
   return (
     error instanceof Error &&
-    /dynamically imported module|Importing a module script failed|module script/i.test(error.message)
+    // The last one is Vite's, for a page's style file.
+    /dynamically imported module|module script|Unable to preload CSS/i.test(error.message)
   )
 }

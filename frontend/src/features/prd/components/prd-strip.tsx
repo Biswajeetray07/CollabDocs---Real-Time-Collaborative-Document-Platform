@@ -1,6 +1,12 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { CheckIcon } from '@/components/icons'
+import {
+  factControl as controlStyles,
+  factStyles as fieldStyles,
+  factValue as valueStyles,
+  stampStyles,
+} from '@/components/ui/band-styles'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Notice } from '@/components/ui/notice'
@@ -41,7 +47,7 @@ function describeStatus({ approval, reviewRequest }: PrdDetails): {
       ? {
           label: 'Approved, edited since',
           tone: 'amber',
-          detail: request ? `${approved} · ${request}` : approved,
+          detail: request ? `${approved}. ${request}.` : approved,
         }
       : { label: 'Approved', tone: 'cyan', detail: approved }
   }
@@ -68,14 +74,19 @@ export function PrdStrip({ workspaceId, documentId, canEdit, canApprove }: PrdSt
         />
       )
     }
-    // As tall as the strip, so the text below doesn't jump when it arrives.
-    return <div aria-hidden="true" className="h-26 rounded-card border border-line-soft bg-canvas" />
+    // As tall as the band, so the text below doesn't jump when it arrives.
+    return <div aria-hidden="true" className="h-26" />
   }
 
   const { approval, reviewRequest } = details
   const status = describeStatus(details)
   const upToDate = approval !== null && !approval.editedSince
   const busy = action.isPending
+  // Who sees which button (the server checks each of them too).
+  const canRemoveApproval = canApprove && approval !== null
+  const canWithdraw = canEdit && reviewRequest !== null
+  const canSend = canEdit && reviewRequest === null && !upToDate
+  const canApproveNow = canApprove && !upToDate
 
   function confirm(kind: 'approve' | 'removeApproval') {
     action.mutate(
@@ -89,33 +100,51 @@ export function PrdStrip({ workspaceId, documentId, canEdit, canApprove }: PrdSt
   }
 
   return (
-    <section
-      aria-label="PRD status"
-      className="flex flex-col gap-3 rounded-card border border-line-soft bg-canvas px-4 py-3"
-    >
-      <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">
-        <Tag tone={status.tone} dot>
-          {status.label}
-        </Tag>
-        <p className="min-w-0 flex-1 text-small text-ink-muted">
-          {status.detail}
-          {approval && (
-            <>
-              {' · '}
+    // An open band between the title and the sheet: the facts, then where the approval stands.
+    <section aria-label="PRD status" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-end gap-x-8 gap-y-3 border-b border-line pb-3">
+        <OwnerField
+          workspaceId={workspaceId}
+          owner={details.owner}
+          canEdit={canEdit}
+          disabled={busy}
+          onChange={(ownerId) => action.mutate({ kind: 'update', changes: { ownerId } })}
+        />
+        <TargetDateField
+          value={details.targetDate}
+          canEdit={canEdit}
+          disabled={busy}
+          onChange={(targetDate) => action.mutate({ kind: 'update', changes: { targetDate } })}
+        />
+        <div className={cn(fieldStyles, 'flex-1 basis-48')}>
+          Approval
+          <p className="flex min-h-8 flex-wrap items-center gap-x-2 text-ui text-ink-strong">
+            {status.detail}
+            {approval && (
               <Link
                 to={`?${new URLSearchParams({
                   [PANEL_PARAM]: 'versions',
                   [VERSION_PARAM]: String(approval.versionNumber),
                 })}`}
-                className="font-medium text-sky-deep hover:underline"
+                className="rounded-chip text-small font-medium underline decoration-sky decoration-[1.5px] underline-offset-4 hover:decoration-sky-deep"
               >
                 See approved version
               </Link>
-            </>
-          )}
-        </p>
-        <div className="flex flex-wrap items-center gap-1">
-          {canApprove && approval && (
+            )}
+          </p>
+        </div>
+        {upToDate ? (
+          <p className={cn(stampStyles, 'mb-1')}>Approved</p>
+        ) : (
+          <Tag tone={status.tone} className="mb-1.5">
+            {status.label}
+          </Tag>
+        )}
+      </div>
+
+      {(canRemoveApproval || canWithdraw || canSend || canApproveNow) && (
+        <div className="flex flex-wrap items-center justify-end gap-1">
+          {canRemoveApproval && (
             <Button
               variant="ghost"
               size="sm"
@@ -125,7 +154,7 @@ export function PrdStrip({ workspaceId, documentId, canEdit, canApprove }: PrdSt
               Remove approval
             </Button>
           )}
-          {canEdit && reviewRequest && (
+          {canWithdraw && (
             <Button
               variant="ghost"
               size="sm"
@@ -135,7 +164,7 @@ export function PrdStrip({ workspaceId, documentId, canEdit, canApprove }: PrdSt
               Withdraw review
             </Button>
           )}
-          {canEdit && !reviewRequest && !upToDate && (
+          {canSend && (
             <Button
               variant="secondary"
               size="sm"
@@ -153,7 +182,7 @@ export function PrdStrip({ workspaceId, documentId, canEdit, canApprove }: PrdSt
               Send for review
             </Button>
           )}
-          {canApprove && !upToDate && (
+          {canApproveNow && (
             <Button
               size="sm"
               icon={<CheckIcon className="size-4" />}
@@ -164,23 +193,7 @@ export function PrdStrip({ workspaceId, documentId, canEdit, canApprove }: PrdSt
             </Button>
           )}
         </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-line-soft pt-3">
-        <OwnerField
-          workspaceId={workspaceId}
-          owner={details.owner}
-          canEdit={canEdit}
-          disabled={busy}
-          onChange={(ownerId) => action.mutate({ kind: 'update', changes: { ownerId } })}
-        />
-        <TargetDateField
-          value={details.targetDate}
-          canEdit={canEdit}
-          disabled={busy}
-          onChange={(targetDate) => action.mutate({ kind: 'update', changes: { targetDate } })}
-        />
-      </div>
+      )}
 
       <ConfirmDialog
         open={confirming === 'approve'}
@@ -230,17 +243,12 @@ function UnresolvedComments({
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <label className="flex min-w-0 items-center gap-2 text-small text-ink-muted">
+    <label className={fieldStyles}>
       {label}
       {children}
     </label>
   )
 }
-
-const controlStyles =
-  'h-8 rounded-field bg-canvas text-small text-ink-strong ring-1 ring-inset ring-line hover:ring-line-strong focus-visible:ring-sky disabled:opacity-60'
-
-const valueStyles = 'truncate font-medium text-ink-strong'
 
 interface OwnerFieldProps {
   workspaceId: string
@@ -255,7 +263,7 @@ function OwnerField({ workspaceId, owner, canEdit, disabled, onChange }: OwnerFi
   const members = useMembers(workspaceId).data
   if (!canEdit) {
     return (
-      <p className="flex min-w-0 items-center gap-2 text-small text-ink-muted">
+      <p className={fieldStyles}>
         Owner <span className={valueStyles}>{owner ? personName(owner) : 'Nobody'}</span>
       </p>
     )
@@ -299,8 +307,8 @@ function TargetDateField({ value, canEdit, disabled, onChange }: TargetDateField
 
   if (!canEdit) {
     return (
-      <p className="flex items-center gap-2 text-small text-ink-muted">
-        Target date{' '}
+      <p className={fieldStyles}>
+        Target date
         <span className={valueStyles}>
           {/* Read as a local date: "2027-01-31" alone is midnight UTC, the 30th in America. */}
           {value ? formatShortDate(`${value}T00:00:00`) : 'Not set'}

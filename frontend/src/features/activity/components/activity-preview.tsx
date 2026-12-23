@@ -11,13 +11,13 @@ export function ActivityPreview({ workspaceId }: { workspaceId: string }) {
   const events = activity.data?.items ?? []
 
   return (
-    <section className="flex min-w-0 flex-col gap-3 rounded-card bg-surface-soft p-5">
+    <section className="flex min-w-0 flex-col gap-3 rounded-card bg-canvas p-5 shadow-edge">
       <div className="flex items-center justify-between gap-3">
         <Eyebrow>Activity</Eyebrow>
         {events.length > 0 && (
           <Link
             to="activity"
-            className="rounded-chip text-small font-medium whitespace-nowrap text-sky-deep underline-offset-4 hover:underline"
+            className="rounded-chip text-small font-medium whitespace-nowrap text-ink-strong underline decoration-sky decoration-[1.5px] underline-offset-4 hover:decoration-sky-deep"
           >
             View all
           </Link>
@@ -41,7 +41,7 @@ export function ActivityPreview({ workspaceId }: { workspaceId: string }) {
         </p>
       ) : (
         <div className="-mx-2">
-          <ActivityList events={events} workspaceId={workspaceId} surface="soft" />
+          <ActivityList events={events} workspaceId={workspaceId} surface="canvas" />
         </div>
       )}
     </section>

@@ -162,11 +162,9 @@ function Option({
       <span className="shrink-0 text-ink-faint">{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {current ? (
-        <span className="font-mono text-micro text-ink-faint uppercase">Current</span>
+        <span className="text-caption text-ink-muted">It is here now</span>
       ) : (
-        nameInUse && (
-          <span className="font-mono text-micro text-amber-deep uppercase">Name in use</span>
-        )
+        nameInUse && <span className="text-caption font-medium text-amber-deep">Name in use</span>
       )}
     </label>
   )

@@ -192,6 +192,8 @@ export interface AssistantInput {
   blocks?: CapturedBlock[]
   /** The whole text as it was (kept here too); null for a roadmap. */
   source?: ProseMirrorNode | null
+  /** Read back from a saved chat: the document's text, blocks and selection are not here. */
+  earlier?: boolean
 }
 
 export type AnswerStatus = 'streaming' | 'done' | 'stopped' | 'error'
@@ -232,4 +234,23 @@ export type AssistantMessage =
       runId?: string
       /** The 👍/👎 the user gave this answer. */
       rating?: Rating
+      /** Read back from a saved chat: its changes no longer know their place in the document. */
+      earlier?: boolean
+      /** It had a structure or references to apply, which are not saved. */
+      hadApply?: boolean
     }
+
+/** A chat in the history. */
+export interface SavedChatItem {
+  id: string
+  title: string
+  updatedAt: string
+}
+
+export interface SavedChat {
+  id: string
+  title: string
+  messages: AssistantMessage[]
+  /** Goes up with every save; a save based on an older one is refused (409). */
+  revision: number
+}

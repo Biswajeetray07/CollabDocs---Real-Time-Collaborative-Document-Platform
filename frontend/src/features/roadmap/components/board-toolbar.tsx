@@ -21,7 +21,7 @@ import { shortcutLabel } from '@/lib/platform'
 /** What a click on the board does: select and move, or place something new. */
 export type BoardTool = 'select' | 'main' | 'sub' | 'note' | 'text' | 'section'
 
-const bar = 'flex items-center gap-0.5 rounded-full bg-canvas p-1 shadow-popover ring-1 ring-line'
+const bar = 'flex items-center gap-0.5 rounded-panel bg-canvas p-1 shadow-popover'
 
 interface BoardToolbarProps {
   tool: BoardTool
@@ -165,7 +165,7 @@ function ToolButton({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-full px-2 text-small font-medium whitespace-nowrap transition-colors disabled:opacity-50',
+        'flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-field px-2 text-small font-medium whitespace-nowrap transition-colors disabled:opacity-50',
         active ? 'bg-primary text-on-primary' : 'text-ink hover:bg-surface-soft',
       )}
     >

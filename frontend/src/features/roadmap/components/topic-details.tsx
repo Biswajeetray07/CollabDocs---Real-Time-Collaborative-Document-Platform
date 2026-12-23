@@ -30,9 +30,9 @@ export function TopicDetails({ topic, store, onClose }: TopicDetailsProps) {
   return (
     <section
       aria-label={`Details of ${topic.title || 'untitled topic'}`}
-      className="absolute inset-x-3 bottom-3 z-10 flex max-h-[65%] animate-rise-in flex-col rounded-panel bg-canvas shadow-dialog ring-1 ring-line sm:inset-x-auto sm:top-3 sm:right-3 sm:max-h-none sm:w-80"
+      className="absolute inset-x-3 bottom-3 z-10 flex max-h-[65%] animate-rise-in flex-col rounded-panel bg-canvas shadow-dialog sm:inset-x-auto sm:top-3 sm:right-3 sm:max-h-none sm:w-80"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-line-soft py-2 pr-2 pl-4">
+      <div className="flex items-center justify-between gap-2 border-b border-line py-2 pr-2 pl-4">
         <h2 className="text-ui">{topic.kind === 'MAIN' ? 'Main topic' : 'Subtopic'}</h2>
         <IconButton size="sm" label="Close details" onClick={onClose}>
           <CloseIcon className="size-4" />
@@ -108,7 +108,7 @@ function EditableDetails({ topic, store }: { topic: Topic; store: RoadmapStore }
               className={cn(
                 'h-7 flex-1 rounded-chip text-small transition-colors',
                 topic.kind === kind
-                  ? 'bg-canvas font-medium text-ink-strong ring-1 ring-line'
+                  ? 'bg-canvas font-medium text-sky-deep shadow-edge'
                   : 'text-ink-muted hover:text-ink-strong',
               )}
             >

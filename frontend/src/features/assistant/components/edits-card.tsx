@@ -7,20 +7,22 @@ function listOf(parts: [number, (count: number) => string][]): string {
   return parts
     .filter(([count]) => count > 0)
     .map(([count, label]) => label(count))
-    .join(' · ')
+    .join(', ')
 }
 
 interface EditsCardProps {
   edits: AnswerEdit[]
   /** The accept button when everything is new text, e.g. "Add to PRD". */
   addLabel?: string
+  /** From a saved chat: their place in the document is not known any more, so they are only read. */
+  earlier?: boolean
   onShow: () => void
   /** Accepts or rejects all that are still waiting. */
   onDecide: (accept: boolean) => void
 }
 
 /** What the assistant suggests changing in the document, and what became of it. */
-export function EditsCard({ edits, addLabel, onShow, onDecide }: EditsCardProps) {
+export function EditsCard({ edits, addLabel, earlier, onShow, onDecide }: EditsCardProps) {
   // Text for an empty requirement or list item replaces nothing.
   const kindOf = ({ action, excerpt }: AnswerEdit) =>
     action === 'replace' && !excerpt.trim() ? 'insert_after' : action
@@ -42,7 +44,7 @@ export function EditsCard({ edits, addLabel, onShow, onDecide }: EditsCardProps)
       </p>
       <p className="text-caption text-ink-muted" aria-live="polite">
         {listOf([
-          [pending, (count) => `${count} waiting for you`],
+          [pending, (count) => (earlier ? `${count} not decided` : `${count} waiting for you`)],
           [having('accepted'), (count) => `${count} accepted`],
           [having('rejected'), (count) => `${count} rejected`],
           [having('replaced'), (count) => `${count} replaced by newer suggestions`],
@@ -52,7 +54,21 @@ export function EditsCard({ edits, addLabel, onShow, onDecide }: EditsCardProps)
           ],
         ])}
       </p>
-      {pending > 0 && (
+      {pending > 0 && earlier && (
+        <>
+          <ul className="flex max-h-60 flex-col gap-2 overflow-y-auto text-small wrap-anywhere">
+            {edits
+              .filter((edit) => edit.state === 'pending')
+              .map(({ id, action, text, excerpt }) => (
+                <li key={id} className="border-l-2 border-line pl-2 whitespace-pre-wrap">
+                  {action === 'delete' ? <del className="text-ink-muted">{excerpt}</del> : text}
+                </li>
+              ))}
+          </ul>
+          <p className="text-caption text-ink-muted">Ask again to add these to the document.</p>
+        </>
+      )}
+      {pending > 0 && !earlier && (
         <div className="flex flex-wrap gap-1.5">
           <Button size="sm" onClick={() => onDecide(true)}>
             {(onlyAdds && addLabel) || 'Accept all'}

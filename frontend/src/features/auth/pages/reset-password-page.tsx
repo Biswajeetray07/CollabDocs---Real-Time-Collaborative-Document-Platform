@@ -124,7 +124,7 @@ export default function ResetPasswordPage() {
 
   return (
     <div className="flex flex-col gap-8">
-      <AuthPageHeader eyebrow="Password help" title="Choose a new password">
+      <AuthPageHeader title="Choose a new password">
         Enter the 6-digit code from the email and your new password. You'll be logged out
         everywhere else.
       </AuthPageHeader>

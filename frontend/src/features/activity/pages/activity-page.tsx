@@ -2,7 +2,6 @@ import { useMemo } from 'react'
 import { HistoryIcon } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
-import { Eyebrow } from '@/components/ui/eyebrow'
 import { QueryError } from '@/components/ui/query-error'
 import { PageSpinner } from '@/components/ui/spinner'
 import { useCurrentWorkspace } from '@/features/workspaces/queries'
@@ -21,7 +20,6 @@ export default function ActivityPage() {
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-8">
       <div className="flex min-w-0 flex-col gap-2">
-        <Eyebrow tone="sky">{workspace.name}</Eyebrow>
         <h1 className="text-title">Activity</h1>
         <p className="text-small text-ink-muted">
           What changed in this workspace, and who changed it.
@@ -45,7 +43,9 @@ export default function ActivityPage() {
         />
       ) : (
         <div className="flex flex-col gap-4">
-          <ActivityList events={events} workspaceId={workspace.id} surface="canvas" />
+          <div className="rounded-card bg-canvas p-3 shadow-edge sm:p-4">
+            <ActivityList events={events} workspaceId={workspace.id} surface="canvas" />
+          </div>
           {feed.hasNextPage && (
             <div className="flex justify-center">
               <Button

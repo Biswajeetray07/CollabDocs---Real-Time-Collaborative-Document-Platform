@@ -44,11 +44,12 @@ export function TagsField({
 
   return (
     <div className="flex min-h-7 flex-wrap items-center gap-1.5">
-      <span className="mr-1 text-small text-ink-muted">{label}</span>
+      <span className="mr-1 text-small font-medium text-ink-muted">{label}</span>
       {tags.map((tag) => (
         <span
           key={tag}
-          className="inline-flex h-6 max-w-full items-center gap-1 rounded-full bg-grey-wash px-2.5 text-caption font-medium text-grey-deep"
+          // White with an edge: it shows on the desk and on paper alike.
+          className="inline-flex h-6 max-w-full items-center gap-1 rounded-full bg-canvas px-2.5 text-caption font-medium text-ink ring-1 ring-line ring-inset"
         >
           <span className="truncate">{tag}</span>
           {canEdit && (

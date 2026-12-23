@@ -31,7 +31,7 @@ export function PanelRail({ workspaceId, documentId }: PanelPlaceProps) {
   return (
     <aside
       aria-label="Side panels"
-      className="hidden h-full w-16 shrink-0 flex-col items-center gap-1.5 bg-surface-soft py-3 lg:flex"
+      className="hidden h-full w-16 shrink-0 flex-col items-center gap-1.5 py-3 lg:flex"
     >
       <PanelButtons workspaceId={workspaceId} documentId={documentId} layout="rail" />
     </aside>
@@ -44,7 +44,7 @@ export function PanelTabs({ workspaceId, documentId }: PanelPlaceProps) {
 
   return (
     // 50px: with the window's 6px top margin, its line meets the top bar's (56px).
-    <div className="hidden h-12.5 shrink-0 items-center gap-1 border-b border-line-soft bg-surface-soft px-2 lg:flex">
+    <div className="hidden h-12.5 shrink-0 items-center gap-1 border-b border-line px-2 lg:flex">
       <div role="toolbar" aria-label="Side panels" className="flex min-w-0 flex-1 items-center gap-1">
         <PanelButtons workspaceId={workspaceId} documentId={documentId} layout="tabs" />
       </div>
@@ -151,18 +151,18 @@ function PanelButton({ id, name, label, icon, badge, layout }: PanelButtonProps)
         asTab ? 'h-9' : 'size-11',
         asTab && (open ? 'px-2.5' : 'w-9'),
         open
-          ? 'bg-canvas text-ink-strong ring-1 ring-line ring-inset'
-          : 'text-ink-muted hover:bg-canvas/70 hover:text-ink-strong',
+          ? 'bg-sky-wash text-sky-deep'
+          : 'text-ink-muted hover:bg-ink-strong/6 hover:text-ink-strong',
       )}
     >
       {icon}
-      {asTab && open && <span className="truncate text-small font-semibold">{name}</span>}
+      {asTab && open && <span className="truncate text-small font-medium">{name}</span>}
       {badge && (
         <span
           aria-hidden="true"
           className={cn(
-            'absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 font-mono text-[0.625rem] leading-none font-semibold ring-2 ring-surface-soft',
-            badge.tone === 'alert' ? 'bg-coral-deep text-white' : 'bg-ink-strong text-canvas',
+            'absolute -top-1 -right-1 flex h-4.5 min-w-4.5 items-center justify-center rounded-full px-1 text-micro leading-none font-semibold ring-2 ring-canvas',
+            badge.tone === 'alert' ? 'bg-brand-deep text-white' : 'bg-ink-strong text-canvas',
           )}
         >
           {badge.text}
@@ -187,14 +187,14 @@ export function PanelLauncher({ workspaceId, documentId }: PanelPlaceProps) {
       <Menu
         label={unread > 0 ? `Panels, ${unread} unread in team chat` : 'Panels'}
         align="end"
-        triggerClassName="relative flex size-12 items-center justify-center rounded-full bg-ink-strong text-canvas shadow-popover transition-transform active:scale-95"
+        triggerClassName="relative flex size-12 items-center justify-center rounded-full bg-primary text-on-primary shadow-popover transition-transform active:scale-95"
         trigger={
           <>
             <ChatIcon className="size-5" />
             {unread > 0 && (
               <span
                 aria-hidden="true"
-                className="absolute -top-0.5 -right-0.5 size-3 rounded-full bg-coral-deep ring-2 ring-canvas"
+                className="absolute -top-0.5 -right-0.5 size-3 rounded-full bg-brand ring-2 ring-canvas"
               />
             )}
           </>
@@ -235,8 +235,8 @@ function MenuCount({ text, alert = false }: { text: string; alert?: boolean }) {
   return (
     <span
       className={cn(
-        'rounded-full px-1.5 font-mono text-micro font-semibold',
-        alert ? 'bg-coral-deep text-white' : 'bg-surface-soft text-ink-muted',
+        'rounded-full px-1.5 text-micro font-semibold',
+        alert ? 'bg-brand-deep text-white' : 'bg-surface-soft text-ink-muted',
       )}
     >
       {text}

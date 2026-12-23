@@ -28,7 +28,7 @@ export function RecentDocuments({ workspaceId }: { workspaceId?: string }) {
           <li key={document.id}>
             <Link
               to={documentUrl(document.workspaceId, document.id)}
-              className="flex h-full items-start gap-3 rounded-card bg-canvas p-3 ring-1 ring-line-soft ring-inset transition-shadow hover:ring-line-strong"
+              className="flex h-full items-start gap-3 rounded-card bg-canvas p-3 shadow-edge transition-shadow hover:shadow-stock"
             >
               <span className="flex size-8 shrink-0 items-center justify-center rounded-field bg-sky-wash text-sky-deep">
                 <DocumentTypeIcon type={document.type} className="size-4" />
@@ -42,7 +42,7 @@ export function RecentDocuments({ workspaceId }: { workspaceId?: string }) {
                     {document.workspaceName}
                   </span>
                 )}
-                <span className="font-mono text-caption text-ink-faint">
+                <span className="text-caption text-ink-faint">
                   Opened {formatShortDate(document.lastOpenedAt)}
                 </span>
               </span>

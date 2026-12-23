@@ -46,7 +46,7 @@ export function ConnectionEdge({
           x={middleX}
           y={middleY}
           onClick={(event) => event.stopPropagation()}
-          className="nodrag nopan rounded-full bg-canvas shadow-popover ring-1 ring-line"
+          className="nodrag nopan rounded-card bg-canvas shadow-popover"
         >
           <IconButton size="sm" label="Delete line" onClick={() => store.remove([id])}>
             <TrashIcon className="size-4" />

@@ -33,9 +33,12 @@ export function StatusButtons({ status, onChange, compact = false }: StatusButto
               compact
                 ? 'size-8 justify-center rounded-full'
                 : 'h-9 gap-2 rounded-field px-3 text-small ring-1 ring-inset',
+              // Teal: the one chosen (the dots above a box mark it with a ring instead).
               current
-                ? 'bg-surface-soft font-medium text-ink-strong ring-line-strong'
-                : 'text-ink-muted ring-line-soft hover:bg-surface-soft',
+                ? compact
+                  ? 'bg-surface-soft'
+                  : 'bg-sky-wash font-medium text-sky-deep ring-sky-line'
+                : 'text-ink-muted ring-line hover:bg-surface-soft',
             )}
           >
             <span

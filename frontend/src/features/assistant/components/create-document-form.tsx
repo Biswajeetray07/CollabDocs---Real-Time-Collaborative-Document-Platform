@@ -94,7 +94,7 @@ export function CreateDocumentForm({
       onSubmit={(event) => void handleSubmit(event)}
       noValidate
       aria-label="Create a document from this answer"
-      className="flex flex-col gap-3 rounded-card bg-surface-soft p-3 ring-1 ring-line-soft ring-inset"
+      className="flex flex-col gap-3 rounded-card bg-surface-mist p-3 ring-1 ring-line ring-inset"
     >
       <div className="flex flex-col gap-1.5">
         <label htmlFor={`${formId}-name`} className="text-caption font-medium text-ink-strong">

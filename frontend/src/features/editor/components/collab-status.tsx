@@ -1,3 +1,4 @@
+import { CheckIcon } from '@/components/icons'
 import { Notice } from '@/components/ui/notice'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/cn'
@@ -14,7 +15,7 @@ const MAX_AVATARS = 4
 
 export function PresenceAvatars({ people }: { people: Person[] }) {
   if (people.length === 0) {
-    return <span className="font-mono text-caption text-ink-faint">Only you</span>
+    return <span className="text-caption text-ink-faint">Only you</span>
   }
   const shown = people.slice(0, MAX_AVATARS)
   const hidden = people.slice(MAX_AVATARS)
@@ -35,7 +36,7 @@ export function PresenceAvatars({ people }: { people: Person[] }) {
       {hidden.length > 0 && (
         <span
           title={hidden.map((person) => person.name).join(', ')}
-          className="-ml-1.5 inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-grey-wash px-1.5 font-mono text-micro text-grey-deep ring-2 ring-canvas"
+          className="-ml-1.5 inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-grey-wash px-1.5 text-micro font-medium text-grey-deep ring-2 ring-canvas"
         >
           +{hidden.length}
         </span>
@@ -46,7 +47,7 @@ export function PresenceAvatars({ people }: { people: Person[] }) {
 
 const statusText: Record<SyncStatus, string> = {
   connecting: 'Connecting…',
-  offline: 'Offline · changes sync when you reconnect',
+  offline: 'Offline. Changes sync when you reconnect',
   saving: 'Saving…',
   saved: 'Saved',
 }
@@ -56,18 +57,12 @@ export function SaveStatus({ status }: { status: SyncStatus }) {
     <p
       role="status"
       className={cn(
-        'flex items-center gap-1.5 font-mono text-caption',
-        status === 'offline' ? 'text-amber-deep' : 'text-ink-faint',
+        'flex items-center gap-1 text-caption',
+        status === 'offline' ? 'font-medium text-amber-deep' : 'text-ink-faint',
       )}
     >
-      {status === 'saving' || status === 'connecting' ? (
-        <Spinner className="size-3" />
-      ) : (
-        <span
-          aria-hidden="true"
-          className={cn('size-1.5 rounded-full', status === 'offline' ? 'bg-amber' : 'bg-cyan')}
-        />
-      )}
+      {(status === 'saving' || status === 'connecting') && <Spinner className="size-3" />}
+      {status === 'saved' && <CheckIcon className="size-3.5 text-cyan-deep" />}
       {statusText[status]}
     </p>
   )

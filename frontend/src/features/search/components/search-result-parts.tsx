@@ -27,7 +27,7 @@ export function Highlighted({ text, term }: { text: string; term: string }) {
   return <>{parts}</>
 }
 
-/** The coloured square in front of a result: sky for documents, amber for folders. */
+/** The square in front of a result: teal for documents, coral for folders, as in every list. */
 export function ResultIcon({ item, size = 'md' }: { item: SearchItem; size?: 'sm' | 'md' }) {
   const iconSize = size === 'md' ? 'size-4' : 'size-3.5'
   return (
@@ -35,7 +35,7 @@ export function ResultIcon({ item, size = 'md' }: { item: SearchItem; size?: 'sm
       className={cn(
         'flex shrink-0 items-center justify-center rounded-field',
         size === 'md' ? 'mt-0.5 size-7' : 'mt-px size-6',
-        item.kind === 'document' ? 'bg-sky-wash text-sky-deep' : 'bg-amber-wash text-amber-deep',
+        item.kind === 'document' ? 'bg-sky-wash text-sky-deep' : 'bg-brand-wash text-brand-deep',
       )}
     >
       {item.kind === 'document' ? (

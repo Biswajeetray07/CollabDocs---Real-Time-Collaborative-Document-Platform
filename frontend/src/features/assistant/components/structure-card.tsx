@@ -93,7 +93,7 @@ export function StructureCard({ workspaceId, documentId, structure }: StructureC
               <span key={index} className="block">
                 {name}
                 <span className="text-caption text-ink-muted">
-                  {[affiliation, email].filter(Boolean).map((text) => ` · ${text}`)}
+                  {[affiliation, email].filter(Boolean).map((text) => `, ${text}`)}
                 </span>
               </span>
             ))}
@@ -106,7 +106,7 @@ export function StructureCard({ workspaceId, documentId, structure }: StructureC
             {outline.map(({ text, level, isNew }, index) => (
               <span key={index} className={cn('block', indents[level - 1])}>
                 {text}
-                {isNew && <span className="text-caption text-sky-deep"> · added</span>}
+                {isNew && <span className="text-caption font-medium text-sky-deep"> (added)</span>}
               </span>
             ))}
           </Row>

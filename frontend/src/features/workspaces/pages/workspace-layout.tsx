@@ -30,11 +30,11 @@ export default function WorkspaceLayout() {
 
   if (workspace.isPending) return <PageSpinner label="Loading workspace" />
 
-  if (workspace.isError) {
-    // 404 means it does not exist, was deleted, or you are not (or no longer) a member.
-    if (isApiError(workspace.error) && workspace.error.status === 404) {
-      return <WorkspaceNotFound />
-    }
+  // 404 means it does not exist, was deleted, or you are not (or no longer) a member.
+  if (isApiError(workspace.error) && workspace.error.status === 404) return <WorkspaceNotFound />
+
+  // Only if it never loaded: a failed reload in the background must not close the open document.
+  if (workspace.isLoadingError) {
     return (
       <div className="mx-auto max-w-xl">
         <QueryError
@@ -60,9 +60,6 @@ function WorkspaceNotFound() {
   useDocumentTitle('Workspace not found')
   return (
     <div className="mx-auto flex max-w-md flex-col items-center gap-4 py-16 text-center">
-      <p className="font-mono text-caption tracking-widest text-ink-faint uppercase">
-        Workspace not found
-      </p>
       <h1 className="text-title">You can't open this workspace</h1>
       <p className="text-body text-ink-muted">
         It may have been deleted, or you're not a member. Ask its owner for an invitation if you

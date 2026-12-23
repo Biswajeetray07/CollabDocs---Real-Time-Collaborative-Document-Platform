@@ -1,10 +1,13 @@
 import { useState } from 'react'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { useEditorState, type Editor } from '@tiptap/react'
+import { AlertIcon, InfoIcon } from '@/components/icons'
+import { bandRow, factControl, factStyles, factValue } from '@/components/ui/band-styles'
 import { Button } from '@/components/ui/button'
 import { QueryError } from '@/components/ui/query-error'
 import { SavedField } from '@/components/ui/saved-field'
 import { TagsField } from '@/components/ui/tags-field'
+import { TextButton } from '@/components/ui/text-link'
 import { countWords } from '@/features/blog/post-length'
 import { cn } from '@/lib/cn'
 import { checkPaper, type PaperIssue } from '../check-paper'
@@ -73,7 +76,13 @@ function sourceWarnings(sources: PaperSource[], cited: string[], hasHeading: boo
     ...(cited.length > 0 && !hasHeading
       ? ['Add a heading called “References” where the list should go']
       : []),
-    ...(uncited > 0 ? [`${uncited} not cited, so not in the list of references`] : []),
+    ...(uncited > 0
+      ? [
+          uncited === 1
+            ? '1 source is not cited, so it is not in the list of references'
+            : `${uncited} sources are not cited, so they are not in the list of references`,
+        ]
+      : []),
   ]
 }
 
@@ -114,7 +123,7 @@ export function PaperStrip({
       )
     }
     // About as tall as what comes here, so the text below doesn't jump when it arrives.
-    return <div aria-hidden="true" className="h-55 rounded-card border border-line-soft bg-canvas" />
+    return <div aria-hidden="true" className="h-40" />
   }
 
   const rules = paperFormats[details.format]
@@ -123,18 +132,17 @@ export function PaperStrip({
   const warnings = sourceWarnings(details.sources, cited, hasHeading)
 
   return (
-    <section
-      aria-label="Paper details"
-      className="flex flex-col gap-3 rounded-card border border-line-soft bg-canvas px-4 py-3"
-    >
-      <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1">
-        <label className="flex items-center gap-2 text-small text-ink-muted">
+    // An open band between the title and the sheet, like every type's.
+    <section aria-label="Paper details" className="flex flex-col gap-3">
+      <div className={bandRow}>
+        <label className={factStyles}>
           Format
           {canEdit ? (
             <select
               value={details.format}
+              title={rules.usedFor}
               onChange={(event) => update.mutate({ format: event.target.value as PaperFormat })}
-              className="h-8 rounded-field bg-canvas pr-8 pl-2.5 text-small text-ink-strong ring-1 ring-line ring-inset hover:ring-line-strong focus-visible:ring-sky"
+              className={cn(factControl, 'pr-8 pl-2.5')}
             >
               {Object.entries(paperFormats).map(([format, { label }]) => (
                 <option key={format} value={format}>
@@ -143,57 +151,77 @@ export function PaperStrip({
               ))}
             </select>
           ) : (
-            <span className="font-medium text-ink-strong">{rules.label}</span>
+            <span className={factValue}>{rules.label}</span>
           )}
+          <span className="max-w-52 font-normal text-ink-faint">{rules.usedFor}</span>
         </label>
-        <p className="text-small text-ink-faint">{rules.usedFor}</p>
-      </div>
 
-      <div className="flex min-h-8 items-start justify-between gap-3">
-        <p className="min-w-0 pt-1 text-small text-ink-muted">
-          <span className="mr-2">Authors</span>
-          {details.authors.length === 0
-            ? 'None yet'
-            : details.authors.map(({ name, affiliation }, index) => (
-                <span key={index}>
-                  {index > 0 && ', '}
-                  <span className="font-medium text-ink-strong">{name}</span>
-                  {affiliation && ` (${affiliation})`}
-                </span>
-              ))}
-        </p>
-        {canEdit && (
-          <Button variant="secondary" size="sm" onClick={() => setEditingAuthors(true)}>
-            {details.authors.length === 0 ? 'Add authors' : 'Edit authors'}
-          </Button>
-        )}
-      </div>
+        <div className={cn(factStyles, 'flex-1 basis-56')}>
+          Authors
+          <p className={cn(factValue, 'flex-wrap')}>
+            {details.authors.length === 0 ? (
+              <span className="text-ink-muted">None yet</span>
+            ) : (
+              details.authors.map(({ name, affiliation }, index) => (
+                  <span key={index} className="whitespace-pre-wrap">
+                    {index > 0 && ', '}
+                    {name}
+                    {affiliation && <span className="text-ink-muted"> ({affiliation})</span>}
+                  </span>
+              ))
+            )}
+          </p>
+          {canEdit && (
+            <TextButton className="self-start" onClick={() => setEditingAuthors(true)}>
+              {details.authors.length === 0 ? 'Add authors' : 'Edit authors'}
+            </TextButton>
+          )}
+        </div>
 
-      <TagsField
-        label={rules.keywords}
-        itemName="keyword"
-        tags={details.keywords}
-        max={MAX_KEYWORDS}
-        maxLength={MAX_KEYWORD_LENGTH}
-        canEdit={canEdit}
-        onChange={(keywords) => update.mutate({ keywords })}
-      />
+        <div className={factStyles}>
+          Sources
+          <p className={factValue}>
+            {details.sources.length || <span className="text-ink-muted">None yet</span>}
+          </p>
+          {(canEdit || details.sources.length > 0) && (
+            <TextButton className="self-start" onClick={() => setShowingSources(true)}>
+              {canEdit ? 'Edit sources' : 'View sources'}
+            </TextButton>
+          )}
+        </div>
 
-      <div className="flex min-h-8 items-start justify-between gap-3">
-        <p className="min-w-0 pt-1 text-small text-ink-muted">
-          <span className="mr-2">Sources</span>
-          <span className="font-medium text-ink-strong">{details.sources.length || 'None yet'}</span>
-          {warnings.map((warning) => (
-            <span key={warning} className="text-amber-deep">
-              {` · ${warning}`}
+        <div className={factStyles}>
+          Length
+          <p className={factValue}>
+            {words === 1 ? '1 word' : `${words.toLocaleString()} words`}
+          </p>
+          {abstractWords !== null && rules.abstractLimit !== null && (
+            <span className={tooLong ? 'text-amber-deep' : 'font-normal'}>
+              Abstract {abstractWords} of {rules.abstractLimit} words
             </span>
-          ))}
-        </p>
-        {(canEdit || details.sources.length > 0) && (
-          <Button variant="secondary" size="sm" onClick={() => setShowingSources(true)}>
-            {canEdit ? 'Edit sources' : 'View sources'}
-          </Button>
-        )}
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-64">
+          <TagsField
+            label={rules.keywords}
+            itemName="keyword"
+            tags={details.keywords}
+            max={MAX_KEYWORDS}
+            maxLength={MAX_KEYWORD_LENGTH}
+            canEdit={canEdit}
+            onChange={(keywords) => update.mutate({ keywords })}
+          />
+        </div>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => setIssues(checkPaper(editor.getJSON(), name, details))}
+        >
+          Check paper
+        </Button>
       </div>
 
       {rules.hasCourse && (canEdit || details.instructor || details.course || details.dueDate) && (
@@ -212,27 +240,29 @@ export function PaperStrip({
         </div>
       )}
 
-      <div className="flex items-start justify-between gap-3 border-t border-line-soft pt-3">
-        <p className="min-w-0 pt-1 text-small text-ink-muted">
-          {words === 1 ? '1 word' : `${words.toLocaleString()} words`}
-          {abstractWords !== null &&
-            (rules.abstractLimit === null ? (
-              ` · ${rules.label} papers have no abstract or keywords: the pages leave them out`
-            ) : (
-              <span className={cn(tooLong && 'font-medium text-amber-deep')}>
-                {` · Abstract ${abstractWords} of ${rules.abstractLimit} words`}
-                {tooLong && ', longer than usual'}
-              </span>
-            ))}
+      {/* What needs a look, one line each. */}
+      {(warnings.length > 0 || tooLong) && (
+        <ul className="flex flex-col gap-1 text-small font-medium text-amber-deep">
+          {tooLong && (
+            <li className="flex items-start gap-2">
+              <AlertIcon className="mt-0.5 size-4 shrink-0" />
+              The abstract is longer than usual for {rules.label}
+            </li>
+          )}
+          {warnings.map((warning) => (
+            <li key={warning} className="flex items-start gap-2">
+              <AlertIcon className="mt-0.5 size-4 shrink-0" />
+              {warning}
+            </li>
+          ))}
+        </ul>
+      )}
+      {abstractWords !== null && rules.abstractLimit === null && (
+        <p className="flex items-start gap-2 text-small text-ink-muted">
+          <InfoIcon className="mt-0.5 size-4 shrink-0" />
+          {rules.label} papers have no abstract or keywords: the pages leave them out
         </p>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => setIssues(checkPaper(editor.getJSON(), name, details))}
-        >
-          Check paper
-        </Button>
-      </div>
+      )}
 
       <CheckDialog
         title={`Check for ${rules.label}`}

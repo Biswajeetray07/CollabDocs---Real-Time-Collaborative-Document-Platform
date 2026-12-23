@@ -28,6 +28,8 @@ interface CommentsPanelProps {
   store: CommentUiStore
   /** Your permission allows commenting (false while it is still loading). */
   canComment: boolean
+  /** You are a workspace owner or admin: you may delete anyone's comments. */
+  canDeleteAny: boolean
   /** In front; false while another panel is (it stays mounted, hidden). */
   active: boolean
   onClose: () => void
@@ -42,6 +44,7 @@ export function CommentsPanel({
   documentId,
   store,
   canComment,
+  canDeleteAny,
   active,
   onClose,
 }: CommentsPanelProps) {
@@ -79,6 +82,7 @@ export function CommentsPanel({
         thread={thread}
         meId={meId}
         canComment={canComment}
+        canDeleteAny={canDeleteAny}
         onDelete={setDeleting}
         active={thread.id === activeId}
         onActivate={thread.resolvedAt === null ? () => store.activate(thread.id) : undefined}
@@ -97,7 +101,7 @@ export function CommentsPanel({
       <div
         role="tablist"
         aria-label="Which conversations"
-        className="flex shrink-0 gap-1 border-b border-line-soft px-3 py-2"
+        className="flex shrink-0 gap-1 border-b border-line px-3 py-2"
       >
         <TabButton selected={tab === 'open'} onSelect={() => setTab('open')}>
           Open
@@ -161,8 +165,8 @@ function TabButton({
       aria-selected={selected}
       onClick={onSelect}
       className={cn(
-        'h-8 rounded-full px-3 text-small font-semibold transition-colors',
-        selected ? 'bg-surface-soft text-ink-strong' : 'text-ink-muted hover:text-ink-strong',
+        'h-8 rounded-field px-3 text-small font-medium transition-colors',
+        selected ? 'bg-sky-wash text-sky-deep' : 'text-ink-muted hover:text-ink-strong',
       )}
     >
       {children}
@@ -211,7 +215,8 @@ function OpenConversations({
       </>
     )
   }
-  if (open.isError) {
+  // Not for a failed reload: a comment being written would be lost.
+  if (open.isLoadingError) {
     return (
       <QueryError
         what="the comments"
@@ -270,7 +275,7 @@ function ResolvedConversations({ workspaceId, documentId, card }: ListProps) {
       </div>
     )
   }
-  if (resolved.isError) {
+  if (resolved.isLoadingError) {
     return (
       <QueryError
         what="the resolved conversations"

@@ -25,6 +25,7 @@ import { resumePages } from '@/features/resume/build-resume'
 import { ResumeStrip } from '@/features/resume/components/resume-strip'
 import { describeLength } from '@/features/resume/designs'
 import { useResumeDetails } from '@/features/resume/hooks'
+import { cn } from '@/lib/cn'
 import { cite, selectedCites, typeAtSign } from '../citation'
 import type { SyncStatus } from '../collab-session'
 import { editReview } from '../edit-suggestions'
@@ -37,6 +38,7 @@ import { ClosedNotice, PresenceAvatars, SaveStatus } from './collab-status'
 import { EditReviewBar } from './edit-review-bar'
 import { EditorToolbar } from './editor-toolbar'
 import { ExportMenu } from './export-menu'
+import { LeaveGuard } from './leave-guard'
 import StaticDocument from './static-document'
 
 interface DocumentEditorProps {
@@ -96,6 +98,7 @@ export default function DocumentEditor({
 
   return (
     <div className="flex flex-col gap-3">
+      <LeaveGuard snapshot={snapshot} />
       {phase.kind === 'failed' && <Notice tone="error">{phase.message}</Notice>}
       <LiveEditor
         key={generation}
@@ -110,7 +113,8 @@ export default function DocumentEditor({
         editable={canEdit && phase.kind === 'ready'}
         canEdit={canEdit}
         live={phase.kind === 'ready'}
-        status={status}
+        // The error above says what was not saved.
+        status={phase.kind === 'failed' ? null : status}
         seed={phase.kind === 'seeding' ? phase.content : undefined}
         onSeeded={() => session.markSeeded()}
         commentStore={comments?.store ?? null}
@@ -134,7 +138,7 @@ interface LiveEditorProps {
   canEdit: boolean
   /** Synced with the server (not still loading the stored content). */
   live: boolean
-  status: SyncStatus
+  status: SyncStatus | null
   /** Stored content this client must load into the empty live document. */
   seed: unknown
   onSeeded: () => void
@@ -267,9 +271,17 @@ function LiveEditor({
   const showsPages = pageView && makePages !== undefined
 
   const page = (
-    <Paper>
+    // Page view: the pages lie on the desk themselves, under a bar of their own.
+    <Paper bare={showsPages}>
       {/* The card's top strip; stays in view under the app's top bar (h-14) while you scroll. */}
-      <div className="sticky top-14 z-20 -mx-6 mb-6 flex flex-wrap items-center justify-between gap-2 rounded-t-panel border-b border-line-soft bg-canvas/95 px-3 py-2 backdrop-blur sm:-mx-10 sm:px-4">
+      <div
+        className={cn(
+          'sticky top-14 z-20 flex flex-wrap items-center justify-between gap-2 bg-canvas/95 px-3 py-2 backdrop-blur sm:px-4',
+          showsPages
+            ? 'mb-4 rounded-panel shadow-edge'
+            : '-mx-6 mb-8 rounded-t-panel border-b border-line sm:-mx-10',
+        )}
+      >
         {showsPages ? (
           <Tag tone="grey">Page view</Tag>
         ) : canEdit ? (
@@ -297,7 +309,7 @@ function LiveEditor({
             <OutlineMenu editor={editor} paperFormat={paperFormat} />
           )}
           <PresenceAvatars people={people} />
-          <SaveStatus status={status} />
+          {status && <SaveStatus status={status} />}
           <ExportMenu
             editor={editor}
             name={name}
@@ -420,11 +432,17 @@ function LiveEditor({
  * The document's page card. The text fills it; the side padding is where the comment bubbles,
  * the "+" and the selection buttons sit, clear of the text.
  */
-function Paper({ children }: { children: ReactNode }) {
+function Paper({ children, bare = false }: { children: ReactNode; bare?: boolean }) {
   return (
     // Positioned: the comment buttons are placed over it.
-    // A border, not an inset ring: the toolbar's background would cover a ring at the top.
-    <div className="relative min-h-[50svh] rounded-panel border border-line-soft bg-canvas px-6 pb-12 sm:px-10">
+    // The white sheet on the desk: its edge and shadow are outside it, so the toolbar's
+    // background at the top covers neither. Bare: what is inside brings sheets of its own.
+    <div
+      className={cn(
+        'relative min-h-[50svh]',
+        !bare && 'rounded-panel bg-canvas px-6 pb-16 shadow-sheet sm:px-10',
+      )}
+    >
       {children}
     </div>
   )

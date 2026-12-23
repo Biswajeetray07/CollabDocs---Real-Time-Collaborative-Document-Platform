@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Tag } from '@/components/ui/tag'
+import { Avatar } from '@/components/ui/avatar'
 import { readingTime } from '../post-length'
 
 interface PostArticleProps {
@@ -24,20 +24,34 @@ export function PostArticle({
   date,
   children,
 }: PostArticleProps) {
-  const byline = [author, date, words > 0 && readingTime(words)].filter(Boolean).join(' · ')
+  const byline = [author && `By ${author}`, date, words > 0 && readingTime(words)]
+    .filter(Boolean)
+    .join(', ')
 
   return (
-    <article className="article-text flex flex-col gap-6">
-      <header className="flex flex-col gap-3">
-        <h1 className="text-display wrap-anywhere">{title}</h1>
-        {summary && <p className="text-heading wrap-anywhere text-ink-muted">{summary}</p>}
-        {byline && <p className="text-small text-ink-faint">{byline}</p>}
+    <article className="article-text flex flex-col gap-8">
+      <header className="flex flex-col gap-4 border-b border-sky-line pb-6">
+        <h1 className="text-display wrap-anywhere sm:text-hero">{title}</h1>
+        {summary && (
+          <p className="text-heading font-normal wrap-anywhere text-ink-muted">{summary}</p>
+        )}
+        {byline && (
+          <p className="flex items-center gap-2.5 text-small text-ink-muted">
+            {author && <Avatar id={author} name={author} size="sm" />}
+            {byline}
+          </p>
+        )}
         {tags.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
+          <ul className="flex flex-wrap gap-1.5">
             {tags.map((tag) => (
-              <Tag key={tag}>{tag}</Tag>
+              <li
+                key={tag}
+                className="inline-flex h-6 items-center rounded-full bg-canvas px-2.5 text-caption font-medium text-ink ring-1 ring-line ring-inset"
+              >
+                {tag}
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </header>
       {children}

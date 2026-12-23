@@ -41,10 +41,10 @@ export function RoadmapFrame({
         fullScreen
           ? 'fixed inset-0 z-40'
           : // The rest of the window under the top bar and the title.
-            'h-[calc(100svh-11.5rem)] min-h-112 rounded-panel border border-line-soft',
+            'h-[calc(100svh-11.5rem)] min-h-112 rounded-panel shadow-sheet',
       )}
     >
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line-soft px-3 py-2 sm:px-4">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-3 py-2 sm:px-4">
         <RoadmapProgress topics={board.topics} />
         <div className="ml-auto flex items-center gap-3">
           {children}

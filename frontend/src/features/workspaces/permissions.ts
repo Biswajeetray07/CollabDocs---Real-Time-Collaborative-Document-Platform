@@ -23,8 +23,8 @@ export const roleLabels: Record<WorkspaceRole, string> = {
 
 /** Same colours everywhere a role is shown (see tone.ts). */
 export const roleTones: Record<WorkspaceRole, Tone> = {
-  OWNER: 'amber',
-  ADMIN: 'coral',
+  OWNER: 'brand',
+  ADMIN: 'sky',
   EDITOR: 'cyan',
   VIEWER: 'grey',
 }

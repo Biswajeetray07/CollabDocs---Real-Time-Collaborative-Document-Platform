@@ -104,7 +104,7 @@ export function EditorToolbar({ editor, type, onCite, onMath }: EditorToolbarPro
           active={state.h1}
           onClick={() => chain().toggleHeading({ level: 1 }).run()}
         >
-          <span className="font-mono text-caption">H1</span>
+          <span className="text-small font-semibold">H1</span>
         </ToolButton>
         <ToolButton
           label="Heading 2"
@@ -112,7 +112,7 @@ export function EditorToolbar({ editor, type, onCite, onMath }: EditorToolbarPro
           active={state.h2}
           onClick={() => chain().toggleHeading({ level: 2 }).run()}
         >
-          <span className="font-mono text-caption">H2</span>
+          <span className="text-small font-semibold">H2</span>
         </ToolButton>
         <ToolButton
           label="Heading 3"
@@ -120,7 +120,7 @@ export function EditorToolbar({ editor, type, onCite, onMath }: EditorToolbarPro
           active={state.h3}
           onClick={() => chain().toggleHeading({ level: 3 }).run()}
         >
-          <span className="font-mono text-caption">H3</span>
+          <span className="text-small font-semibold">H3</span>
         </ToolButton>
       </Group>
 
@@ -139,7 +139,7 @@ export function EditorToolbar({ editor, type, onCite, onMath }: EditorToolbarPro
           active={state.italic}
           onClick={() => chain().toggleItalic().run()}
         >
-          <span className="font-display italic">I</span>
+          <span className="font-medium italic">I</span>
         </ToolButton>
         <ToolButton
           label="Underline"
@@ -265,7 +265,7 @@ export function EditorToolbar({ editor, type, onCite, onMath }: EditorToolbarPro
       {type === 'PRD' && (
         <Group>
           <ToolButton label="Add requirement" onClick={() => addRequirement(editor)}>
-            <span className="font-mono text-caption">R1</span>
+            <span className="text-small">+ Requirement</span>
           </ToolButton>
         </Group>
       )}
@@ -278,10 +278,10 @@ export function EditorToolbar({ editor, type, onCite, onMath }: EditorToolbarPro
             disabled={state.codeBlock}
             onClick={onCite}
           >
-            <span className="font-mono text-caption">[1]</span>
+            <span className="text-small font-medium">[1]</span>
           </ToolButton>
           <ToolButton label="Equation" shortcut="$$" disabled={state.codeBlock} onClick={onMath}>
-            <span className="font-display">∑</span>
+            <span>∑</span>
           </ToolButton>
         </Group>
       )}
@@ -326,7 +326,7 @@ export function EditorToolbar({ editor, type, onCite, onMath }: EditorToolbarPro
 function Group({ children, last = false }: { children: ReactNode; last?: boolean }) {
   return (
     <div
-      className={cn('flex items-center gap-0.5', !last && 'mr-1 border-r border-line-soft pr-1')}
+      className={cn('flex items-center gap-0.5', !last && 'mr-1 border-r border-line pr-1')}
     >
       {children}
     </div>
@@ -337,9 +337,10 @@ function toolButtonStyles(active = false) {
   return cn(
     'flex h-8 min-w-8 items-center justify-center rounded-chip px-1.5 text-ui transition-colors',
     'disabled:pointer-events-none disabled:opacity-40',
+    // Teal for what is on at the cursor.
     active
-      ? 'bg-grey-wash text-ink-strong'
-      : 'text-ink-muted hover:bg-surface-soft hover:text-ink-strong',
+      ? 'bg-sky-wash text-sky-deep'
+      : 'text-ink-muted hover:bg-ink-strong/6 hover:text-ink-strong',
   )
 }
 

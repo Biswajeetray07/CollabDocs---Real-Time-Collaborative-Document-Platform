@@ -93,7 +93,7 @@ export function AssistantMessageView({
           </p>
         )}
         {/* A pasted resume or job description scrolls in itself. */}
-        <p className="max-h-60 max-w-[85%] overflow-y-auto rounded-card bg-sky-wash px-3 py-2 text-small whitespace-pre-wrap text-ink-strong">
+        <p className="max-h-60 max-w-[85%] overflow-y-auto rounded-card bg-surface-soft px-3 py-2 text-small whitespace-pre-wrap text-ink-strong">
           {message.content}
         </p>
       </div>
@@ -120,7 +120,8 @@ export function AssistantMessageView({
 
   return (
     <div className="flex gap-2.5">
-      <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-sky-wash text-sky-deep">
+      {/* Coral: the product's own voice. */}
+      <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-brand-wash text-brand-deep">
         <SparkleIcon className="size-3.5" />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -159,6 +160,7 @@ export function AssistantMessageView({
           <EditsCard
             edits={edits}
             addLabel={message.documentType && addLabels[message.documentType]}
+            earlier={message.earlier}
             onShow={showEdits}
             onDecide={(accept) => {
               // Marked first, so all of this answer's changes (and only those) are decided.
@@ -189,6 +191,12 @@ export function AssistantMessageView({
             documentId={documentId}
             references={message.references}
           />
+        )}
+
+        {message.hadApply && !message.structure && !message.references && (
+          <p className="text-caption text-ink-muted">
+            This answer had changes to apply. Ask again to get them for the paper as it is now.
+          </p>
         )}
 
         {message.searches && documentId && (
@@ -312,7 +320,7 @@ export function AssistantMessageView({
               </>
             )}
             {message.model && (
-              <span className="ml-1 text-micro text-ink-faint">
+              <span className="ml-1 text-caption text-ink-faint">
                 Answered by {models[message.model].label}
               </span>
             )}

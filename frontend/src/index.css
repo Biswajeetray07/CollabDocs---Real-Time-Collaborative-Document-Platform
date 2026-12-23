@@ -4,6 +4,7 @@
 @import "tailwindcss";
 @import "./features/paper/paper.css";
 @import "./features/resume/resume.css";
+@import "./features/landing/landing.css";
 
 /*
  * CollabDocs design tokens.
@@ -13,6 +14,10 @@
  * scales are switched off on purpose, so screens can only use these tokens and stay
  * consistent as the app grows. Light mode only for now: a dark theme can later redefine the
  * same variables.
+ *
+ * The look: white paper on a pale desk, in daylight from the left. Teal green is what you can
+ * act on (the main action, focus, selection, links); coral is the brand's warm mark (the logo,
+ * what is new, what was settled). Everything else stays near white, so the page is the thing.
  */
 @theme {
   /* ── Colours ─────────────────────────────────────────────────────────── */
@@ -20,64 +25,82 @@
   --color-white: #ffffff;
   --color-black: #000000;
 
-  /* Surfaces */
+  /* Surfaces: the white sheet (documents, cards, panels), two steps of paper, then the desk */
   --color-canvas: #ffffff;
-  --color-surface-soft: #f7f7f8;
-  --color-surface-mist: #f3f6f6;
+  --color-surface-mist: oklch(98.4% 0.003 190);
+  --color-surface-soft: oklch(95.3% 0.005 190);
+  --color-desk: oklch(96.8% 0.004 190);
+  --color-desk-lit: oklch(98.4% 0.003 190);
 
   /* Lines (faint edges instead of borders) */
-  --color-line-soft: #efeff0;
-  --color-line: #e4e4e6;
-  --color-line-strong: #d6d7da;
+  --color-line-soft: oklch(93% 0.005 190);
+  --color-line: oklch(89% 0.006 190);
+  --color-line-strong: oklch(83% 0.008 190);
 
-  /* Text */
-  --color-ink-strong: #151516;
-  --color-ink: #3a3b3d;
-  --color-ink-muted: #63656a;
-  --color-ink-faint: #7f838a;
+  /* Text: a cool near-black, never pure black */
+  --color-ink-strong: oklch(21% 0.015 200);
+  --color-ink: oklch(30% 0.014 200);
+  --color-ink-muted: oklch(47% 0.012 200);
+  --color-ink-faint: oklch(52% 0.011 200);
 
-  /* Main action: the black pill */
-  --color-primary: #111112;
-  --color-primary-hover: #2c2d30;
+  /* Main action: deep teal green */
+  --color-primary: oklch(37% 0.07 185);
+  --color-primary-hover: oklch(43% 0.08 185);
   --color-on-primary: #ffffff;
 
-  /* Accents: a pale wash for fills, a deep shade for text on the wash, a line for edges */
-  --color-cyan: #14b8c8;
-  --color-cyan-wash: #e8fafb;
-  --color-cyan-line: #a5e4ea;
-  --color-cyan-deep: #075c64;
+  /*
+   * Accents: a pale wash for fills, a deep shade for text on the wash, a line for edges.
+   * "sky" is the interface's own accent, teal green: focus, selection, links.
+   * "brand" is coral: the logo, counts of what is new, what was approved or published.
+   * "coral" is kept for danger and errors, and is a redder, deeper shade than the brand's.
+   * "cyan" is success: done, live, saved.
+   */
+  --color-sky: oklch(58% 0.105 185);
+  --color-sky-wash: oklch(96.5% 0.022 185);
+  --color-sky-line: oklch(85% 0.06 185);
+  --color-sky-deep: oklch(38% 0.075 187);
 
-  --color-amber: #e3a008;
-  --color-amber-wash: #fff6dd;
-  --color-amber-line: #f3d68e;
-  --color-amber-deep: #6b3f00;
+  --color-brand: oklch(68% 0.165 32);
+  --color-brand-wash: oklch(96.5% 0.022 35);
+  --color-brand-deep: oklch(52% 0.16 30);
 
-  --color-coral: #ea4c62;
-  --color-coral-wash: #ffeff1;
-  --color-coral-line: #f5b5bf;
-  --color-coral-deep: #8a1630;
+  --color-coral: oklch(55% 0.2 22);
+  --color-coral-wash: oklch(96% 0.02 15);
+  --color-coral-line: oklch(85% 0.07 15);
+  --color-coral-deep: oklch(42% 0.16 22);
+
+  --color-cyan: oklch(62% 0.14 152);
+  --color-cyan-wash: oklch(96% 0.035 152);
+  --color-cyan-line: oklch(84% 0.085 152);
+  --color-cyan-deep: oklch(37% 0.095 152);
+
+  --color-amber: oklch(76% 0.14 80);
+  --color-amber-wash: oklch(96% 0.04 90);
+  --color-amber-line: oklch(87% 0.09 88);
+  --color-amber-deep: oklch(40% 0.08 70);
 
   /* Only for text the assistant suggests adding (the pair of coral for removing) */
-  --color-green-wash: #e7f8ed;
-  --color-green-line: #8fd8aa;
-  --color-green-deep: #11613a;
+  --color-green-wash: oklch(96% 0.035 152);
+  --color-green-line: oklch(82% 0.09 152);
+  --color-green-deep: oklch(37% 0.095 152);
 
-  --color-sky: #0b9de3;
-  --color-sky-wash: #e9f7fe;
-  --color-sky-line: #92d5f7;
-  --color-sky-deep: #005a89;
-
-  --color-grey-wash: #f0f0f2;
-  --color-grey-deep: #575c66;
+  --color-grey-wash: oklch(94.5% 0.004 190);
+  --color-grey-deep: oklch(40% 0.012 200);
 
   /* ── Fonts ───────────────────────────────────────────────────────────── */
   --font-*: initial;
-  --font-sans: "Inter", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
-  --font-display: "Sora", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Switzer", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Cabinet Grotesk", "Switzer", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   /* ── Text sizes (app scale, not marketing scale) ─────────────────────── */
   --text-*: initial;
+  --text-giant: clamp(3rem, 6.4vw, 5.5rem); /* the public home page's headline */
+  --text-giant--line-height: 1;
+  --text-giant--letter-spacing: -0.03em;
+  --text-hero: 2.75rem; /* 44px: the title of a published post */
+  --text-hero--line-height: 1.08;
+  --text-hero--letter-spacing: -0.02em;
   --text-display: 2rem; /* 32px: auth page headings */
   --text-display--line-height: 1.15;
   --text-display--letter-spacing: -0.015em;
@@ -96,22 +119,36 @@
   --text-ui--line-height: 1.5;
   --text-small: 0.8125rem; /* 13px: secondary text */
   --text-small--line-height: 1.5;
-  --text-caption: 0.75rem; /* 12px: captions, mono labels */
+  --text-caption: 0.8125rem; /* 13px: captions and labels */
   --text-caption--line-height: 1.4;
-  --text-micro: 0.6875rem; /* 11px: tags */
+  --text-micro: 0.75rem; /* 12px: tags and counters only */
   --text-micro--line-height: 1.45;
 
-  /* ── Radii ───────────────────────────────────────────────────────────── */
-  --radius-chip: 6px;
-  --radius-field: 8px;
-  --radius-card: 12px;
-  --radius-panel: 16px;
-  --radius-dialog: 18px;
+  /* ── Radii: the soft corners of cut paper ────────────────────────────── */
+  --radius-chip: 5px;
+  --radius-field: 6px;
+  --radius-card: 8px;
+  --radius-panel: 10px;
+  --radius-dialog: 12px;
 
-  /* ── Shadows: none on cards; only floating things get one ────────────── */
-  --shadow-button: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 6px 14px -8px rgb(0 0 0 / 0.45);
-  --shadow-popover: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -8px rgb(0 0 0 / 0.16);
-  --shadow-dialog: 0 2px 6px rgb(0 0 0 / 0.05), 0 24px 64px -24px rgb(0 0 0 / 0.3);
+  /*
+   * ── Shadows ─────────────────────────────────────────────────────────────
+   * One light, from the left: paper has a lit edge on top, a shaded one below, and casts to
+   * the right. "stock" is a piece of paper (a button, a card), "sheet" a whole document.
+   */
+  --shadow-button: 3px 3px 6px -4px oklch(30% 0.05 190 / 0.5);
+  /* The edge of a piece of paper lying flat: what you are on, in the navigation. */
+  --shadow-edge:
+    inset 0 -1px 0 oklch(28% 0.03 210 / 0.06), 0 0 0 0.5px oklch(28% 0.03 210 / 0.26),
+    0 1px 0 oklch(28% 0.03 210 / 0.1);
+  --shadow-stock:
+    inset 0 -1px 0 oklch(28% 0.03 210 / 0.06), 0 0 0 0.5px oklch(28% 0.03 210 / 0.26),
+    0 1px 0 oklch(28% 0.03 210 / 0.1), 3px 3px 6px -4px oklch(28% 0.03 210 / 0.28);
+  --shadow-sheet:
+    0 0 0 0.5px oklch(28% 0.03 210 / 0.22), 0 1px 0 oklch(28% 0.03 210 / 0.1),
+    14px 16px 30px -18px oklch(28% 0.03 210 / 0.3);
+  --shadow-popover: 0 0 0 0.5px oklch(28% 0.03 210 / 0.2), 6px 8px 24px -8px oklch(28% 0.03 210 / 0.26);
+  --shadow-dialog: 0 0 0 0.5px oklch(28% 0.03 210 / 0.2), 16px 24px 60px -20px oklch(28% 0.03 210 / 0.4);
 
   /* ── Motion ──────────────────────────────────────────────────────────── */
   --animate-fade-in: fade-in 160ms ease-out;
@@ -138,16 +175,10 @@
   }
 }
 
-/* A sheet of faintly ruled paper, used behind the auth pages. */
-@utility ruled-paper {
-  background-color: var(--color-canvas);
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0,
-    transparent 39px,
-    var(--color-line-soft) 39px,
-    var(--color-line-soft) 40px
-  );
+/* The desk the app's pages lie on, in daylight from the left. */
+@utility desk {
+  background-color: var(--color-desk);
+  background-image: radial-gradient(80% 110% at 0% 20%, var(--color-desk-lit), transparent 62%);
 }
 
 /*
@@ -209,9 +240,10 @@
   }
 
   .doc-prose a {
-    color: var(--color-sky-deep);
+    color: var(--color-ink-strong);
     text-decoration: underline;
-    text-decoration-color: var(--color-sky-line);
+    text-decoration-color: var(--color-sky);
+    text-decoration-thickness: 1.5px;
     text-underline-offset: 3px;
   }
 
@@ -243,7 +275,7 @@
 
   .doc-prose blockquote {
     padding-left: 1rem;
-    border-left: 3px solid var(--color-line-strong);
+    border-left: 3px solid var(--color-sky-line);
     color: var(--color-ink-muted);
   }
 
@@ -364,13 +396,20 @@
     appearance: none;
     pointer-events: none;
   }
+  /* How much it matters is told by weight, not colour: red is kept for what went wrong. */
   .doc-prose li[data-priority="MUST"] > .requirement-priority {
-    background-color: var(--color-coral-wash);
-    color: var(--color-coral-deep);
+    background-color: var(--color-ink-strong);
+    color: var(--color-canvas);
   }
   .doc-prose li[data-priority="SHOULD"] > .requirement-priority {
-    background-color: var(--color-amber-wash);
-    color: var(--color-amber-deep);
+    background-color: var(--color-canvas);
+    box-shadow: inset 0 0 0 1px var(--color-line-strong);
+    color: var(--color-ink-strong);
+  }
+  /* The opened list is always dark on white, whatever the chip looks like. */
+  .doc-prose select:is(.requirement-priority, .requirement-status) option {
+    background-color: var(--color-canvas);
+    color: var(--color-ink-strong);
   }
   .doc-prose li[data-status="IN_PROGRESS"] > .requirement-status {
     background-color: var(--color-sky-wash);
@@ -703,11 +742,11 @@
   }
   .edit-buttons button {
     padding: 0.125rem 0.625rem;
-    border-radius: 999px;
+    border-radius: var(--radius-field);
     background-color: var(--color-canvas);
-    box-shadow: inset 0 0 0 1px var(--color-line-strong);
+    box-shadow: var(--shadow-edge);
     font-size: var(--text-caption);
-    font-weight: 600;
+    font-weight: 500;
     line-height: 1.6;
     color: var(--color-coral-deep);
     cursor: pointer;
@@ -765,6 +804,12 @@
     -webkit-text-size-adjust: 100%;
   }
 
+  /* Nothing scrolls sideways by accident (clip, unlike hidden, keeps sticky bars working). */
+  html,
+  body {
+    overflow-x: clip;
+  }
+
   body {
     min-height: 100svh;
     background-color: var(--color-canvas);
@@ -795,7 +840,8 @@
   h3,
   h4 {
     font-family: var(--font-display);
-    font-weight: 500;
+    font-weight: 700;
+    letter-spacing: -0.01em;
     color: var(--color-ink-strong);
     text-wrap: balance;
   }

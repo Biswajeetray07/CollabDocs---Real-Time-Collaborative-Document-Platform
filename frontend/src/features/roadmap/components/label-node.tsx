@@ -22,7 +22,7 @@ export function LabelNode({ id, data, selected }: NodeProps<LabelNodeType>) {
     <div
       className={cn(
         'w-max max-w-120 rounded-chip px-2 py-1 text-ink-strong',
-        label.size === 'HEADING' ? 'font-display text-title font-medium' : 'text-body-lg',
+        label.size === 'HEADING' ? 'font-display text-title font-bold' : 'text-body-lg',
         selected && 'outline-2 outline-sky',
       )}
     >
@@ -53,9 +53,9 @@ export function LabelNode({ id, data, selected }: NodeProps<LabelNodeType>) {
                 aria-pressed={label.size === size}
                 onClick={() => store.update(id, { size })}
                 className={cn(
-                  'h-8 rounded-full px-3 text-small transition-colors',
+                  'h-8 rounded-field px-3 text-small transition-colors',
                   label.size === size
-                    ? 'bg-surface-soft font-medium text-ink-strong'
+                    ? 'bg-sky-wash font-medium text-sky-deep'
                     : 'text-ink-muted hover:bg-surface-soft',
                 )}
               >

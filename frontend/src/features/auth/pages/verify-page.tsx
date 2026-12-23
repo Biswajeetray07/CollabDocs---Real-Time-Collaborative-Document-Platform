@@ -173,7 +173,7 @@ export default function VerifyPage() {
 
   return (
     <div className="flex flex-col gap-8">
-      <AuthPageHeader eyebrow="One more step" tone="amber" title="Check your email">
+      <AuthPageHeader title="Check your email">
         We sent a 6-digit code to <span className="font-medium text-ink-strong">{email}</span>.
         Enter it to finish creating your account.
       </AuthPageHeader>

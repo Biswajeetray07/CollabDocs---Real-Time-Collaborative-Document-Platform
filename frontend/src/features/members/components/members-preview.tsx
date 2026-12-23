@@ -22,12 +22,12 @@ export function MembersPreview({
   const more = total - shown.length
 
   return (
-    <section className="flex flex-col gap-3 rounded-card bg-surface-soft p-5">
+    <section className="flex flex-col gap-3 rounded-card bg-canvas p-5 shadow-edge">
       <div className="flex items-center justify-between gap-3">
         <Eyebrow>Members</Eyebrow>
         <Link
           to="members"
-          className="rounded-chip text-small font-medium text-sky-deep underline-offset-4 hover:underline"
+          className="rounded-chip text-small font-medium text-ink-strong underline decoration-sky decoration-[1.5px] underline-offset-4 hover:decoration-sky-deep"
         >
           {linkLabel}
         </Link>
@@ -41,11 +41,11 @@ export function MembersPreview({
                 id={member.userId}
                 name={member.name}
                 email={member.email}
-                className="ring-2 ring-surface-soft"
+                className="ring-2 ring-canvas"
               />
             ))}
             {more > 0 && (
-              <span className="inline-flex size-8 items-center justify-center rounded-full bg-canvas font-mono text-micro text-ink-muted ring-2 ring-surface-soft">
+              <span className="inline-flex size-8 items-center justify-center rounded-full bg-surface-soft text-micro font-medium text-ink-muted ring-2 ring-canvas">
                 +{more}
               </span>
             )}

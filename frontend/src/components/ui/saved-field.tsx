@@ -44,7 +44,7 @@ export function SavedField({
   }
 
   return (
-    <label className={cn('flex flex-col gap-1 text-small text-ink-muted', className)}>
+    <label className={cn('flex flex-col gap-1 text-small font-medium text-ink-muted', className)}>
       {label}
       {canEdit ? (
         <Input
@@ -59,7 +59,7 @@ export function SavedField({
           onBlur={save}
         />
       ) : (
-        <span className="text-ui text-ink-strong">{value || '–'}</span>
+        <span className="text-ui font-normal text-ink-strong">{value || 'Not set'}</span>
       )}
     </label>
   )

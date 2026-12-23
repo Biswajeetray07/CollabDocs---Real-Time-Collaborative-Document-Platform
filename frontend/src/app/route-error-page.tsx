@@ -28,10 +28,10 @@ export function RouteErrorPage() {
   if (import.meta.env.DEV) console.error(error)
 
   return (
-    <div className="flex min-h-svh flex-col items-center justify-center gap-5 px-6 text-center">
+    <div className="flex min-h-svh flex-col items-center justify-center gap-5 px-6 text-center desk">
       <LogoMark className="size-10" />
       <div className="flex max-w-sm flex-col gap-2">
-        <h1 className="text-heading">{title}</h1>
+        <h1 className="text-title">{title}</h1>
         <p className="text-body text-ink-muted">{description}</p>
       </div>
       <div className="flex gap-2">

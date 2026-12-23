@@ -227,7 +227,7 @@ function ResultGroupStart({ title, children }: { title: string | null; children:
       {title && (
         <p
           role="presentation"
-          className="px-2.5 pt-2 pb-1 font-mono text-micro font-medium tracking-widest text-ink-faint uppercase"
+          className="px-2.5 pt-2 pb-1 text-small font-medium text-ink-muted"
         >
           {title}
         </p>
@@ -270,7 +270,7 @@ function ResultRow({ id, index, item, term, active, location, onHover, onOpen }:
           <span className="min-w-0 flex-1 truncate text-ui font-medium text-ink-strong">
             <Highlighted text={item.result.name} term={term} />
           </span>
-          <span className="shrink-0 font-mono text-micro text-ink-faint">
+          <span className="shrink-0 text-caption text-ink-faint">
             {formatShortDate(item.result.updatedAt)}
           </span>
         </span>

@@ -95,7 +95,7 @@ export function SidebarSearch({
   return (
     // data-keep-focus: opening a result leaves focus here, so the list can still be walked.
     <div data-keep-focus className={cn('flex flex-col gap-3', searching && 'min-h-0 flex-1')}>
-      <div className="flex h-9 w-full items-center gap-2 rounded-field bg-canvas px-2.5 text-ui ring-1 ring-line-soft ring-inset transition-shadow focus-within:ring-2 focus-within:ring-sky">
+      <div className="flex h-9 w-full items-center gap-2 rounded-field bg-canvas px-2.5 text-ui ring-1 ring-line ring-inset transition-shadow focus-within:ring-2 focus-within:ring-sky">
         <SearchIcon className="size-4 shrink-0 text-ink-faint" />
         <input
           ref={inputRef}
@@ -226,7 +226,7 @@ function Results({
 function Group({ title, count, children }: { title: string; count: number; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-0.5 pb-2">
-      <p className="flex items-center justify-between px-2 pt-1 pb-1 font-mono text-micro font-medium tracking-widest whitespace-nowrap text-ink-faint uppercase">
+      <p className="flex items-center justify-between px-2 pt-1 pb-1 text-small font-medium whitespace-nowrap text-ink-muted">
         <span>{title}</span>
         <span>{count}</span>
       </p>
@@ -254,7 +254,7 @@ function ResultLink({
       className={({ isActive }) =>
         cn(
           'flex items-start gap-2 rounded-field px-2 py-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-sky focus-visible:outline-none',
-          isActive ? 'bg-canvas ring-1 ring-line-soft ring-inset' : 'hover:bg-canvas/70',
+          isActive ? 'bg-canvas shadow-edge' : 'hover:bg-canvas/70',
         )
       }
     >
@@ -263,7 +263,7 @@ function ResultLink({
         <span className="truncate text-ui text-ink-strong">
           <Highlighted text={item.result.name} term={term} />
         </span>
-        <span className="truncate text-caption text-ink-faint">{location}</span>
+        <span className="truncate text-caption text-ink-muted">{location}</span>
       </span>
     </NavLink>
   )

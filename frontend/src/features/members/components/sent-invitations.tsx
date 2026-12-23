@@ -36,14 +36,14 @@ export function SentInvitations({ workspaceId }: { workspaceId: string }) {
 
   if (open.length === 0) {
     return (
-      <p className="rounded-card bg-surface-soft px-5 py-4 text-small text-ink-muted">
+      <p className="rounded-card bg-canvas px-5 py-4 text-small text-ink-muted shadow-edge">
         No pending invitations.
       </p>
     )
   }
 
   return (
-    <ul className="divide-y divide-line-soft rounded-card bg-canvas ring-1 ring-line-soft ring-inset">
+    <ul className="divide-y divide-line-soft rounded-card bg-canvas shadow-edge">
       {open.map((invitation) => (
         <li key={invitation.id} className="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-5">
           <div className="flex min-w-0 flex-1 flex-col">
@@ -51,7 +51,7 @@ export function SentInvitations({ workspaceId }: { workspaceId: string }) {
               {invitation.invitee.email}
             </span>
             <span className="truncate text-caption text-ink-muted">
-              Invited by {invitation.inviter.name ?? invitation.inviter.email} · expires{' '}
+              Invited by {invitation.inviter.name ?? invitation.inviter.email}, expires{' '}
               {formatDate(invitation.expiresAt)}
             </span>
           </div>

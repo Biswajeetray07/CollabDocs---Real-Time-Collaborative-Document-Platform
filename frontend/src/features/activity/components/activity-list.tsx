@@ -43,7 +43,9 @@ export function ActivityList({ events, workspaceId, surface }: ActivityListProps
     <div className="flex flex-col gap-4">
       {groups.map((group) => (
         <section key={group.label} aria-label={group.label} className="flex flex-col gap-1">
-          <h3 className="px-2 font-mono text-caption font-medium text-ink-faint">{group.label}</h3>
+          <h3 className="px-2 font-sans text-small font-medium tracking-normal text-ink-muted">
+            {group.label}
+          </h3>
           <ul className="flex flex-col">
             {group.items.map((event) => (
               <li key={event.id}>
@@ -135,7 +137,7 @@ function TimeAgo({ iso }: { iso: string }) {
     <time
       dateTime={iso}
       title={formatDateTime(iso)}
-      className="mt-0.5 shrink-0 font-mono text-caption whitespace-nowrap text-ink-faint"
+      className="mt-0.5 shrink-0 text-caption whitespace-nowrap text-ink-faint"
     >
       {formatTimeAgo(iso, minute)}
     </time>

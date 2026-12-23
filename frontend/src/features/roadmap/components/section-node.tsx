@@ -44,12 +44,12 @@ export function SectionNode({ id, data, selected }: NodeProps<SectionNodeType>) 
             value={section.title}
             onChange={(title) => store.update(id, { title })}
             onDone={() => stopEditing(id)}
-            className="min-w-0 flex-1 font-display text-subheading font-medium"
+            className="min-w-0 flex-1 font-display text-subheading font-bold"
           />
         ) : (
           <p
             className={cn(
-              'truncate font-display text-subheading font-medium',
+              'truncate font-display text-subheading font-bold',
               !section.title && 'opacity-60',
             )}
           >
@@ -59,7 +59,7 @@ export function SectionNode({ id, data, selected }: NodeProps<SectionNodeType>) 
         {total > 0 && (
           <p className="shrink-0 text-small font-medium">
             <span aria-hidden="true">
-              · {done}/{total}
+              {done}/{total}
             </span>
             <span className="sr-only">
               {done} of {total} done

@@ -6,10 +6,11 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   CloseIcon,
   DocumentIcon,
+  HistoryIcon,
   PlusIcon,
   SendIcon,
   SparkleIcon,
@@ -17,7 +18,10 @@ import {
 } from '@/components/icons'
 import { SidePanel } from '@/components/layout/side-panel'
 import { IconButton } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Notice } from '@/components/ui/notice'
+import { Spinner } from '@/components/ui/spinner'
+import { useToast } from '@/components/ui/toast-context'
 import { blogKey } from '@/features/blog/hooks'
 import type { BlogDetails } from '@/features/blog/types'
 import { documentKeys, useDocument } from '@/features/documents/queries'
@@ -26,9 +30,10 @@ import { sourceSummary } from '@/features/paper/citations'
 import { paperKey } from '@/features/paper/hooks'
 import type { PaperDetails, PaperSource } from '@/features/paper/types'
 import { ImportResumeDialog } from '@/features/resume/components/import-resume-dialog'
+import { getErrorMessage } from '@/lib/api/api-error'
 import { cn } from '@/lib/cn'
 import type { AssistantCard, CardPlace } from '../cards'
-import { useAssistantChat } from '../chat-store'
+import { useAssistantChats } from '../chat-store'
 import {
   captureDocument,
   getActiveDocument,
@@ -37,9 +42,11 @@ import {
   type ActiveDocument,
 } from '../editor-bridge'
 import { chooseModel, models, useModelChoice } from '../model-choice'
-import type { AssistantInput, Tone } from '../types'
+import { savedChatsKey } from '../queries'
+import type { AssistantInput, SavedChatItem, Tone } from '../types'
 import { AssistantMessageView } from './assistant-message'
 import { CardGrid } from './card-grid'
+import { ChatHistory } from './chat-history'
 import { ModelMenu } from './model-menu'
 
 /** Matches the backend's limit on one message. */
@@ -89,9 +96,19 @@ interface AssistantChatPanelProps {
 
 /** The assistant in the side panel: quick-action cards, the conversation, and the input. */
 export default function AssistantChatPanel({ workspaceId, active, onClose }: AssistantChatPanelProps) {
-  const [{ messages, busy }, chat] = useAssistantChat(workspaceId)
+  const { messages, busy, unsaved, chat, chats, opening } = useAssistantChats(workspaceId)
   const openDocument = useSyncExternalStore(subscribeActiveDocument, getActiveDocument)
   const queryClient = useQueryClient()
+  const toast = useToast()
+  const [showHistory, setShowHistory] = useState(false)
+  const [deleting, setDeleting] = useState<SavedChatItem | null>(null)
+  const remove = useMutation({
+    mutationFn: (id: string) => chats.remove(id),
+    onSuccess: () => {
+      setDeleting(null)
+      return queryClient.invalidateQueries({ queryKey: savedChatsKey(workspaceId) })
+    },
+  })
   const { chosen, locked } = useModelChoice()
   /** When the chosen model can be used again, once it has reached its limit. */
   const lockedUntil = locked[chosen]
@@ -114,6 +131,7 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
         setUseDocumentText(true)
         setPendingCard(null)
         setShowCards(true)
+        setShowHistory(false)
         // After the panel has opened (it may have been hidden behind another one).
         requestAnimationFrame(() => inputRef.current?.focus())
       }),
@@ -128,6 +146,26 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
       log.scrollTop = log.scrollHeight
     }
   }, [messages.length, lastContent])
+
+  // Another chat, or back from the history: start at its latest message.
+  useEffect(() => {
+    const log = logRef.current
+    if (log && !showHistory) log.scrollTop = log.scrollHeight
+  }, [chat, opening, showHistory])
+
+  function startNew() {
+    chats.startNew()
+    setShowCards(false)
+    setShowHistory(false)
+  }
+
+  function openChat({ id }: SavedChatItem) {
+    setShowCards(false)
+    setShowHistory(false)
+    chats
+      .open(id)
+      .catch((error: unknown) => toast.error("Couldn't open the chat", getErrorMessage(error)))
+  }
 
   /** The open document as it is now, unless you switched it off. */
   function capture() {
@@ -154,6 +192,7 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
   function send(input: Pick<AssistantInput, 'text' | 'card' | 'tone'>) {
     chat.send({ ...input, ...capture() })
     setShowCards(false)
+    setShowHistory(false)
   }
 
   function runCard(card: AssistantCard, tone?: Tone) {
@@ -172,7 +211,7 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
 
   function submit(event?: FormEvent) {
     event?.preventDefault()
-    if (!content || content.length > MAX_INPUT || busy || lockedUntil) return
+    if (!content || content.length > MAX_INPUT || busy || opening || lockedUntil) return
     send({ text: (pendingCard?.prefix ?? '') + content, card: pendingCard?.card ?? null })
     setText('')
     setPendingCard(null)
@@ -189,16 +228,16 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
     <CardGrid
       place={place}
       canEdit={document?.canEdit ?? false}
-      disabled={busy || lockedUntil !== undefined}
+      disabled={busy || opening || lockedUntil !== undefined}
       onRun={runCard}
       onFill={fillCard}
       onImport={() => setImporting(true)}
     />
   )
 
-  return (
+  const panel = (
     <SidePanel title="Assistant" icon={<SparkleIcon className="size-5" />} active={active} onClose={onClose}>
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line-soft px-3 py-2">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-3 py-2">
         {openDocument ? (
           <DocumentChip
             workspaceId={workspaceId}
@@ -210,32 +249,59 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
         ) : (
           <span className="text-caption text-ink-faint">No document open</span>
         )}
-        <IconButton
-          label="New chat"
-          size="sm"
-          disabled={messages.length === 0}
-          onClick={() => {
-            chat.clear()
-            setShowCards(false)
-          }}
-        >
-          <PlusIcon className="size-4" />
-        </IconButton>
+        <div className="flex shrink-0 items-center gap-1">
+          <IconButton
+            label="Chat history"
+            size="sm"
+            aria-pressed={showHistory}
+            className={showHistory ? 'bg-sky-wash text-sky-deep' : undefined}
+            onClick={() => setShowHistory((value) => !value)}
+          >
+            <HistoryIcon className="size-4" />
+          </IconButton>
+          <IconButton
+            label="New chat"
+            size="sm"
+            disabled={messages.length === 0 && !showHistory && !opening}
+            onClick={startNew}
+          >
+            <PlusIcon className="size-4" />
+          </IconButton>
+        </div>
       </div>
+
+      {showHistory && (
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
+          <ChatHistory
+            workspaceId={workspaceId}
+            currentId={chat.id}
+            onOpen={openChat}
+            onDelete={(item) => {
+              remove.reset()
+              setDeleting(item)
+            }}
+          />
+        </div>
+      )}
 
       <div
         ref={logRef}
         role="log"
         aria-label="Conversation with the assistant"
         aria-busy={busy}
-        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4"
+        className={cn(
+          'min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4',
+          showHistory ? 'hidden' : 'flex',
+        )}
       >
-        {messages.length === 0 ? (
+        {opening ? (
+          <div className="flex justify-center py-6 text-ink-faint">
+            <Spinner className="size-5" label="Opening the chat" />
+          </div>
+        ) : messages.length === 0 ? (
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1">
-              <h3 className="font-display text-subheading font-semibold text-ink-strong">
-                How can I help?
-              </h3>
+              <h3 className="text-heading">How can I help?</h3>
               <p className="text-small text-ink-muted">
                 {intros[place]}
               </p>
@@ -259,7 +325,7 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
         )}
       </div>
 
-      <form onSubmit={submit} className="flex shrink-0 flex-col gap-2 border-t border-line-soft p-3">
+      <form onSubmit={submit} className="flex shrink-0 flex-col gap-2 border-t border-line p-3">
         {messages.length > 0 && (
           <>
             <button
@@ -273,6 +339,15 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
             </button>
             {showCards && cards}
           </>
+        )}
+
+        {unsaved && (
+          <Notice tone="warning">
+            This chat is not saved, so a refresh would lose its latest messages.{' '}
+            <button type="button" className="underline" onClick={() => void chat.save()}>
+              Try again
+            </button>
+          </Notice>
         )}
 
         {lockedUntil && (
@@ -314,14 +389,16 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
               type="submit"
               label="Send"
               variant="primary"
-              disabled={!content || content.length > MAX_INPUT || lockedUntil !== undefined}
+              disabled={
+                !content || content.length > MAX_INPUT || opening || lockedUntil !== undefined
+              }
             >
               <SendIcon className="size-4" />
             </IconButton>
           )}
         </div>
         <ModelMenu />
-        <p className="text-micro text-ink-faint">
+        <p className="text-caption text-ink-muted">
           Answers are written by AI and can be wrong. What you send is processed by the AI services
           of Groq or NVIDIA.
         </p>
@@ -339,6 +416,26 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
         />
       )}
     </SidePanel>
+  )
+
+  return (
+    <>
+      {panel}
+      {/* Outside the panel: Esc in the dialog must not close the panel too. */}
+      <ConfirmDialog
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        onConfirm={() => {
+          if (deleting) remove.mutate(deleting.id)
+        }}
+        title="Delete this chat?"
+        description={deleting && `“${deleting.title}” is deleted for good.`}
+        confirmLabel="Delete"
+        tone="danger"
+        pending={remove.isPending}
+        error={remove.error ? getErrorMessage(remove.error) : null}
+      />
+    </>
   )
 }
 
@@ -368,13 +465,13 @@ function DocumentChip({
         'inline-flex min-w-0 items-center gap-1.5 rounded-chip px-2 py-1 text-caption ring-1 ring-inset transition-colors',
         on
           ? 'bg-sky-wash font-medium text-sky-deep ring-sky-line'
-          : 'text-ink-muted line-through ring-line-soft hover:text-ink-strong',
+          : 'text-ink-muted line-through ring-line hover:text-ink-strong',
       )}
     >
       <DocumentIcon className="size-3.5 shrink-0" />
       <span className="truncate">
         {name}
-        {on && withSelection && ' · selection'}
+        {on && withSelection && ', selection'}
       </span>
     </button>
   )

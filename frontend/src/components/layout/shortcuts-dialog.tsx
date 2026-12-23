@@ -37,7 +37,7 @@ export default function ShortcutsDialog({ onClose }: { onClose: () => void }) {
       <div className="flex flex-col gap-5">
         {GROUPS.map((group) => (
           <section key={group.title} className="flex flex-col gap-2">
-            <h3 className="font-mono text-caption font-medium tracking-widest text-ink-faint uppercase">
+            <h3 className="font-sans text-small font-medium tracking-normal text-ink-muted">
               {group.title}
             </h3>
             <dl className="flex flex-col">

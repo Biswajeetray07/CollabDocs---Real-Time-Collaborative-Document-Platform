@@ -13,7 +13,7 @@ export function RoadmapProgress({ topics }: { topics: Topic[] }) {
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
-        className="h-2 w-24 shrink-0 overflow-hidden rounded-full bg-grey-wash sm:w-40"
+        className="h-2 w-24 shrink-0 overflow-hidden rounded-full bg-surface-soft sm:w-40"
       >
         <div
           style={{ width: `${percent}%` }}
@@ -25,7 +25,7 @@ export function RoadmapProgress({ topics }: { topics: Topic[] }) {
           {done} of {total}
         </span>{' '}
         done
-        {skipped > 0 && ` · ${skipped} skipped`}
+        {skipped > 0 && `, ${skipped} skipped`}
       </p>
     </div>
   )

@@ -10,17 +10,19 @@ interface StatusInfo {
 }
 
 export const statusInfo: Record<TopicStatus, StatusInfo> = {
+  // Plain paper until someone starts on it; then teal (under way) and green (done), as in a
+  // PRD's requirements.
   TODO: {
     label: 'To do',
-    dot: 'bg-sky-line',
-    main: 'bg-sky-wash text-sky-deep ring-sky-line',
+    dot: 'bg-line-strong',
+    main: 'bg-canvas text-ink-strong ring-line-strong',
     sub: 'bg-canvas text-ink-strong ring-line-strong',
   },
   IN_PROGRESS: {
     label: 'In progress',
-    dot: 'bg-amber',
-    main: 'bg-amber-wash text-amber-deep ring-amber-line',
-    sub: 'bg-amber-wash text-amber-deep ring-amber-line',
+    dot: 'bg-sky',
+    main: 'bg-sky-wash text-sky-deep ring-sky-line',
+    sub: 'bg-sky-wash text-sky-deep ring-sky-line',
   },
   DONE: {
     label: 'Done',

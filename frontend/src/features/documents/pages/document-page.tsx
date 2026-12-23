@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { buttonStyles } from '@/components/ui/button-styles'
 import { PageSpinner, Spinner } from '@/components/ui/spinner'
 import { QueryError } from '@/components/ui/query-error'
+import { Tag } from '@/components/ui/tag'
 import { CommentsPanel } from '@/features/comments/components/comments-panel'
 import { CommentUiStore } from '@/features/comments/editor/comment-ui-store'
 import { useLiveComments } from '@/features/comments/live-comments'
@@ -120,7 +121,7 @@ export default function DocumentPage() {
       )}
     >
       {/* The path to it is in the top bar. */}
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-2">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <DocumentTitle
@@ -154,11 +155,13 @@ export default function DocumentPage() {
             />
           </div>
         </div>
-        <p className="truncate font-mono text-caption text-ink-faint">
-          {document.type !== 'DOCUMENT' && `${documentTypes[document.type].label} · `}
+        <p className="flex flex-wrap items-center gap-2 text-small text-ink-muted">
+          {document.type !== 'DOCUMENT' && (
+            <Tag tone="sky">{documentTypes[document.type].label}</Tag>
+          )}
           Updated {formatDate(document.updatedAt)}
           {/* "View only" is shown by the editor itself; commenting is worth a word here. */}
-          {access?.effectiveAccess === 'COMMENTER' && ' · Can comment'}
+          {access?.effectiveAccess === 'COMMENTER' && <Tag>Can comment</Tag>}
         </p>
       </div>
 
@@ -213,7 +216,7 @@ interface DocumentBodyProps {
   type: DocumentType
   canComment: boolean
   canEdit: boolean
-  /** You are a workspace owner or admin: deleting versions, publishing blog posts. */
+  /** You are a workspace owner or admin: deleting versions and anyone's comments, publishing. */
   isManager: boolean
   /** This document's panel in front, if it is one of them. */
   panel: DocumentPanel | null
@@ -319,6 +322,7 @@ function DocumentBody({
           documentId={documentId}
           store={store}
           canComment={canComment}
+          canDeleteAny={isManager}
           active={panel === 'comments'}
           onClose={() => openPanel(null)}
         />
@@ -340,7 +344,7 @@ function DocumentBody({
 
 function EditorLoading() {
   return (
-    <div className="flex min-h-[50svh] items-center justify-center rounded-panel border border-line-soft bg-canvas text-ink-faint">
+    <div className="flex min-h-[50svh] items-center justify-center rounded-panel bg-canvas text-ink-faint shadow-sheet">
       <Spinner className="size-5" label="Loading the editor" />
     </div>
   )
@@ -349,9 +353,6 @@ function EditorLoading() {
 function DocumentNotFound({ workspaceId }: { workspaceId: string }) {
   return (
     <div className="mx-auto flex max-w-md flex-col items-center gap-4 py-16 text-center">
-      <p className="font-mono text-caption tracking-widest text-ink-faint uppercase">
-        Document not found
-      </p>
       <h1 className="text-title">This document isn't here</h1>
       <p className="text-body text-ink-muted">
         It may have been deleted, or you don't have access to it.

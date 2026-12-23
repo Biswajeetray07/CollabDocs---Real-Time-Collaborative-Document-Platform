@@ -1,26 +1,15 @@
 import { useState } from 'react'
-import { LinkIcon, OpenLinkIcon } from '@/components/icons'
+import { factStyles, factValue, stampStyles } from '@/components/ui/band-styles'
 import { Button } from '@/components/ui/button'
-import { buttonStyles } from '@/components/ui/button-styles'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Tag } from '@/components/ui/tag'
+import { TextButton } from '@/components/ui/text-link'
 import { useToast } from '@/components/ui/toast-context'
 import type { Tone } from '@/components/ui/tone'
+import { cn } from '@/lib/cn'
 import { formatShortDate } from '@/lib/format'
 import { usePublishAction } from '../hooks'
 import type { BlogDetails } from '../types'
-
-interface PublishBarProps {
-  workspaceId: string
-  documentId: string
-  details: BlogDetails
-  /** Nothing is written yet, so there is nothing to publish. */
-  empty: boolean
-  /** Your permission allows editing: asking for publishing. */
-  canEdit: boolean
-  /** You are a workspace owner or admin: publishing. The server checks it too. */
-  canPublish: boolean
-}
 
 function describeStatus({ published, publishRequest }: BlogDetails): {
   label: string
@@ -36,7 +25,7 @@ function describeStatus({ published, publishRequest }: BlogDetails): {
       ? {
           label: 'Published, edited since',
           tone: 'amber',
-          detail: request ? `${since} · ${request}` : since,
+          detail: request ? `${since}. ${request}.` : since,
         }
       : { label: 'Published', tone: 'cyan', detail: since }
   }
@@ -44,34 +33,13 @@ function describeStatus({ published, publishRequest }: BlogDetails): {
   return { label: 'Draft', tone: 'grey', detail: 'Only people in the workspace can read it' }
 }
 
-/** Whether the post is public, its link, and the buttons to publish it or ask for that. */
-export function PublishBar({
-  workspaceId,
-  documentId,
-  details,
-  empty,
-  canEdit,
-  canPublish,
-}: PublishBarProps) {
-  const action = usePublishAction(workspaceId, documentId)
+/** Readers see the post as it is now. */
+const isUpToDate = ({ published }: BlogDetails) => published !== null && !published.editedSince
+
+/** In the band: whether the post is public, since when, and its link. */
+export function PublishStatus({ details }: { details: BlogDetails }) {
   const toast = useToast()
-  const [confirming, setConfirming] = useState<'publish' | 'unpublish' | null>(null)
-
-  const { published, publishRequest } = details
-  const status = describeStatus(details)
-  const upToDate = published !== null && !published.editedSince
-  const busy = action.isPending
-  const path = published && `/blog/${published.slug}`
-
-  function confirm(kind: 'publish' | 'unpublish') {
-    action.mutate(kind, {
-      onSuccess: () =>
-        toast.success(
-          kind === 'unpublish' ? 'Post unpublished' : published ? 'Post updated' : 'Post published',
-        ),
-      onSettled: () => setConfirming(null),
-    })
-  }
+  const path = details.published && `/blog/${details.published.slug}`
 
   async function copyLink(link: string) {
     try {
@@ -83,74 +51,119 @@ export function PublishBar({
   }
 
   return (
-    <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line-soft pb-3">
-      <Tag tone={status.tone} dot>
-        {status.label}
-      </Tag>
-      <p className="min-w-0 flex-1 text-small text-ink-muted">{status.detail}</p>
-      <div className="flex flex-wrap items-center gap-1">
-        {path && (
-          <>
-            <a
-              href={path}
-              target="_blank"
-              rel="noopener"
-              className={buttonStyles({ variant: 'ghost', size: 'sm' })}
-            >
-              <OpenLinkIcon className="size-4" />
-              View post
-            </a>
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={<LinkIcon className="size-4" />}
-              onClick={() => void copyLink(path)}
-            >
-              Copy link
-            </Button>
-          </>
-        )}
-        {canPublish && published && (
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={busy}
-            onClick={() => setConfirming('unpublish')}
+    <div className={cn(factStyles, 'flex-1 basis-56')}>
+      Status
+      <p className={factValue}>{describeStatus(details).detail}</p>
+      {path && (
+        <span className="flex flex-wrap gap-x-4 gap-y-1">
+          <a
+            href={path}
+            target="_blank"
+            rel="noopener"
+            className="rounded-chip font-medium text-ink-strong underline decoration-sky decoration-[1.5px] underline-offset-4 hover:decoration-sky-deep"
           >
-            Unpublish
-          </Button>
-        )}
-        {canEdit && publishRequest && (
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={busy}
-            onClick={() => action.mutate('withdrawRequest')}
-          >
-            Withdraw request
-          </Button>
-        )}
-        {canEdit && !canPublish && !publishRequest && !upToDate && (
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={busy || empty}
-            onClick={() =>
-              action.mutate('requestPublish', {
-                onSuccess: () =>
-                  toast.success('Request sent', 'Workspace owners and admins can publish it.'),
-              })
-            }
-          >
-            {published ? 'Ask to update' : 'Ask to publish'}
-          </Button>
-        )}
-        {canPublish && !upToDate && (
-          <Button size="sm" disabled={busy || empty} onClick={() => setConfirming('publish')}>
-            {published ? 'Update' : 'Publish'}
-          </Button>
-        )}
-      </div>
+            View post
+          </a>
+          <TextButton onClick={() => void copyLink(path)}>Copy link</TextButton>
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** At the end of the band: a stamp once the post is live as it is, a quiet tag until then. */
+export function PublishMark({ details }: { details: BlogDetails }) {
+  const status = describeStatus(details)
+  return isUpToDate(details) ? (
+    <p className={cn(stampStyles, 'self-center')}>Published</p>
+  ) : (
+    <Tag tone={status.tone} className="self-center">
+      {status.label}
+    </Tag>
+  )
+}
+
+interface PublishActionsProps {
+  workspaceId: string
+  documentId: string
+  details: BlogDetails
+  /** Nothing is written yet, so there is nothing to publish. */
+  empty: boolean
+  /** Your permission allows editing: asking for publishing. */
+  canEdit: boolean
+  /** You are a workspace owner or admin: publishing. The server checks it too. */
+  canPublish: boolean
+}
+
+/** The buttons to publish the post or ask for that (put them in a row of buttons). */
+export function PublishActions({
+  workspaceId,
+  documentId,
+  details,
+  empty,
+  canEdit,
+  canPublish,
+}: PublishActionsProps) {
+  const action = usePublishAction(workspaceId, documentId)
+  const toast = useToast()
+  const [confirming, setConfirming] = useState<'publish' | 'unpublish' | null>(null)
+
+  const { published, publishRequest } = details
+  const upToDate = isUpToDate(details)
+  const busy = action.isPending
+
+  function confirm(kind: 'publish' | 'unpublish') {
+    action.mutate(kind, {
+      onSuccess: () =>
+        toast.success(
+          kind === 'unpublish' ? 'Post unpublished' : published ? 'Post updated' : 'Post published',
+        ),
+      onSettled: () => setConfirming(null),
+    })
+  }
+
+  return (
+    <>
+      {canPublish && published && (
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          onClick={() => setConfirming('unpublish')}
+        >
+          Unpublish
+        </Button>
+      )}
+      {canEdit && publishRequest && (
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          onClick={() => action.mutate('withdrawRequest')}
+        >
+          Withdraw request
+        </Button>
+      )}
+      {canEdit && !canPublish && !publishRequest && !upToDate && (
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={busy || empty}
+          onClick={() =>
+            action.mutate('requestPublish', {
+              onSuccess: () =>
+                toast.success('Request sent', 'Workspace owners and admins can publish it.'),
+            })
+          }
+        >
+          {published ? 'Ask to update' : 'Ask to publish'}
+        </Button>
+      )}
+      {canPublish && !upToDate && (
+        <Button size="sm" disabled={busy || empty} onClick={() => setConfirming('publish')}>
+          {published ? 'Update' : 'Publish'}
+        </Button>
+      )}
 
       <ConfirmDialog
         open={confirming === 'publish'}
@@ -176,6 +189,6 @@ export function PublishBar({
         tone="danger"
         pending={busy}
       />
-    </div>
+    </>
   )
 }

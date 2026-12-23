@@ -68,7 +68,7 @@ export function DocumentTree({ onNavigate }: { onNavigate: () => void }) {
           <button
             type="button"
             onClick={retry}
-            className="inline-flex items-center gap-1.5 font-medium text-sky-deep hover:underline"
+            className="inline-flex items-center gap-1.5 font-medium text-ink-strong underline decoration-sky underline-offset-4"
           >
             {retrying ? <Spinner className="size-3.5" /> : <RefreshIcon className="size-3.5" />}
             Try again
@@ -289,8 +289,8 @@ function TreeLink({
         cn(
           'flex h-8 min-w-0 flex-1 items-center gap-2 rounded-field px-1.5 text-ui transition-colors',
           isActive
-            ? 'bg-canvas font-medium text-ink-strong ring-1 ring-line-soft ring-inset'
-            : 'text-ink-muted hover:bg-canvas/70 hover:text-ink-strong',
+            ? 'bg-canvas font-medium text-ink-strong shadow-edge'
+            : 'text-ink hover:bg-canvas/70 hover:text-ink-strong',
         )
       }
     >

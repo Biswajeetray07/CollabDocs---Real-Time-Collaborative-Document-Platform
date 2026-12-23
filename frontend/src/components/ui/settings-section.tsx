@@ -26,8 +26,8 @@ export function SettingsSection({
     <section
       aria-labelledby={headingId}
       className={cn(
-        'grid gap-6 rounded-card bg-canvas p-6 ring-1 ring-inset sm:p-8 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] md:gap-10',
-        danger ? 'ring-coral-line' : 'ring-line-soft',
+        'grid gap-6 rounded-card bg-canvas p-6 sm:p-8 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] md:gap-10',
+        danger ? 'ring-1 ring-coral-line ring-inset' : 'shadow-edge',
       )}
     >
       <div className="flex flex-col gap-1.5">

@@ -39,7 +39,7 @@ export function CheckDialog({ title, issues, onClose, editor, canShow }: CheckDi
     >
       {issues?.length === 0 ? (
         <p className="flex items-center gap-2 text-ui text-ink-strong">
-          <CheckIcon className="size-4 text-sky-deep" />
+          <CheckIcon className="size-4 text-cyan-deep" />
           Nothing is missing.
         </p>
       ) : (

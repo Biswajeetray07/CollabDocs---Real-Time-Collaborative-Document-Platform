@@ -2,7 +2,29 @@ import { ApiError } from '@/lib/api/api-error'
 import { api } from '@/lib/api/client'
 import { refreshAccessToken } from '@/lib/api/refresh'
 import { getAccessToken, notifySessionExpired } from '@/lib/api/token-store'
-import type { AssistantEvent, AssistantRequest, Rating } from './types'
+import type {
+  AssistantEvent,
+  AssistantRequest,
+  Rating,
+  SavedChat,
+  SavedChatItem,
+} from './types'
+
+const chatsPath = (workspaceId: string) => `/workspaces/${workspaceId}/assistant/chats`
+
+/** Your own saved chats; nobody else can read them. */
+export const savedChatsApi = {
+  /** The latest 100, newest first. */
+  list: (workspaceId: string, signal?: AbortSignal) =>
+    api.get<SavedChatItem[]>(chatsPath(workspaceId), { signal }),
+  get: (workspaceId: string, id: string) =>
+    api.get<SavedChat>(`${chatsPath(workspaceId)}/${id}`),
+  /** `revision` is the one this save is based on; 0 for a chat never saved. */
+  save: (workspaceId: string, { id, ...chat }: SavedChat) =>
+    api.put<{ revision: number }>(`${chatsPath(workspaceId)}/${id}`, chat),
+  remove: (workspaceId: string, id: string) =>
+    api.delete<void>(`${chatsPath(workspaceId)}/${id}`),
+}
 
 /**
  * Sends a request to the assistant and calls `onEvent` for each event as it streams in.

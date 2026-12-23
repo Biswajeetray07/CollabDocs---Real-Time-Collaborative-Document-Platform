@@ -250,9 +250,9 @@ export default function ChatPanel({ workspaceId, active, onClose }: ChatPanelPro
               const list = listRef.current
               if (list) list.scrollTop = list.scrollHeight
             }}
-            className="absolute bottom-3 left-1/2 -translate-x-1/2 animate-fade-in rounded-full bg-ink-strong px-3 py-1.5 text-caption font-semibold text-canvas shadow-popover"
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 animate-fade-in rounded-field bg-brand-deep px-3 py-1.5 text-caption font-medium text-white shadow-popover"
           >
-            New messages ↓
+            Go to new messages
           </button>
         )}
       </div>
@@ -313,9 +313,9 @@ function DaySeparator({ iso }: { iso: string }) {
 
   return (
     <div className="flex items-center gap-3 px-2 py-3" role="separator" aria-label={label}>
-      <span className="h-px flex-1 bg-line-soft" />
-      <span className="font-mono text-micro tracking-widest text-ink-faint uppercase">{label}</span>
-      <span className="h-px flex-1 bg-line-soft" />
+      <span className="h-px flex-1 bg-line" />
+      <span className="text-caption font-medium text-ink-muted">{label}</span>
+      <span className="h-px flex-1 bg-line" />
     </div>
   )
 }

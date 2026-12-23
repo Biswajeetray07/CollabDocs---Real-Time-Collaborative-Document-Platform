@@ -9,6 +9,7 @@ import {
   PresenceAvatars,
   SaveStatus,
 } from '@/features/editor/components/collab-status'
+import { LeaveGuard } from '@/features/editor/components/leave-guard'
 import { useCollabSession } from '@/features/editor/use-collab-session'
 import { BoardPresence } from '../board-presence'
 import { RoadmapStore } from '../roadmap-store'
@@ -33,7 +34,7 @@ export default function RoadmapBoard({
 
   if (phase.kind === 'joining') {
     return (
-      <div className="flex min-h-[50svh] items-center justify-center gap-2 rounded-panel border border-line-soft bg-canvas text-small text-ink-faint">
+      <div className="flex min-h-[50svh] items-center justify-center gap-2 rounded-panel bg-canvas text-small text-ink-faint shadow-sheet">
         <Spinner label="Opening the roadmap" />
         Opening the roadmap…
       </div>
@@ -53,6 +54,7 @@ export default function RoadmapBoard({
 
   return (
     <div className="flex flex-col gap-3">
+      <LeaveGuard snapshot={snapshot} />
       {phase.kind === 'failed' && <Notice tone="error">{phase.message}</Notice>}
       <LiveBoard
         key={generation}
@@ -65,7 +67,7 @@ export default function RoadmapBoard({
       >
         {!canEdit && <Tag tone="grey">View only</Tag>}
         <PresenceAvatars people={people} />
-        <SaveStatus status={status} />
+        {phase.kind !== 'failed' && <SaveStatus status={status} />}
       </LiveBoard>
     </div>
   )

@@ -20,6 +20,8 @@ interface CommentThreadCardProps {
   meId: string
   /** Your permission allows commenting: replying, resolving, editing your own. */
   canComment: boolean
+  /** You are a workspace owner or admin: you may delete anyone's comments. */
+  canDeleteAny: boolean
   /** Asks before deleting (the list owns the dialog). */
   onDelete: (comment: DocumentComment) => void
   /** The conversation being read (its text is highlighted strongest). */
@@ -39,6 +41,7 @@ export function CommentThreadCard({
   thread,
   meId,
   canComment,
+  canDeleteAny,
   onDelete,
   active = false,
   onActivate,
@@ -64,17 +67,21 @@ export function CommentThreadCard({
     )
   }
 
-  const item = (comment: DocumentComment) => (
-    <CommentItem
-      key={comment.id}
-      workspaceId={workspaceId}
-      documentId={documentId}
-      comment={comment}
-      isOwn={comment.authorId === meId}
-      canComment={canComment}
-      onDelete={() => onDelete(comment)}
-    />
-  )
+  const item = (comment: DocumentComment) => {
+    const isOwn = comment.authorId === meId
+    return (
+      <CommentItem
+        key={comment.id}
+        workspaceId={workspaceId}
+        documentId={documentId}
+        comment={comment}
+        isOwn={isOwn}
+        canEdit={isOwn && canComment}
+        canDelete={canDeleteAny || (isOwn && canComment)}
+        onDelete={() => onDelete(comment)}
+      />
+    )
+  }
 
   return (
     <article
@@ -82,7 +89,8 @@ export function CommentThreadCard({
       onClick={onActivate}
       className={cn(
         'flex flex-col gap-3 rounded-card bg-canvas p-3 ring-inset',
-        active ? 'shadow-dialog ring-2 ring-amber' : 'ring-1 ring-line-soft',
+        // Amber, like the text the conversation is on.
+        active ? 'shadow-popover ring-2 ring-amber' : 'ring-1 ring-line',
       )}
     >
       {thread.quote &&
@@ -103,7 +111,7 @@ export function CommentThreadCard({
       {item(thread)}
 
       {thread.replies.length > 0 && (
-        <ol className="flex flex-col gap-3 border-l border-line-soft pl-3">
+        <ol className="flex flex-col gap-3 border-l border-line pl-3">
           {thread.replies.map((reply) => (
             <li key={reply.id}>{item(reply)}</li>
           ))}
@@ -111,9 +119,9 @@ export function CommentThreadCard({
       )}
 
       {resolved && (
-        <p className="font-mono text-caption text-ink-faint">
+        <p className="text-caption text-ink-faint">
           Resolved{thread.resolvedBy ? ` by ${displayName(thread.resolvedBy)}` : ''}
-          {thread.resolvedAt ? ` · ${formatDateTime(thread.resolvedAt)}` : ''}
+          {thread.resolvedAt ? `, ${formatDateTime(thread.resolvedAt)}` : ''}
         </p>
       )}
 
@@ -167,7 +175,8 @@ interface CommentItemProps {
   documentId: string
   comment: DocumentComment
   isOwn: boolean
-  canComment: boolean
+  canEdit: boolean
+  canDelete: boolean
   onDelete: () => void
 }
 
@@ -176,7 +185,8 @@ function CommentItem({
   documentId,
   comment,
   isOwn,
-  canComment,
+  canEdit,
+  canDelete,
   onDelete,
 }: CommentItemProps) {
   const toast = useToast()
@@ -198,9 +208,9 @@ function CommentItem({
             {displayName(comment.author)}
             {isOwn && <span className="font-normal text-ink-muted"> (you)</span>}
           </span>
-          <time dateTime={comment.createdAt} className="font-mono text-caption text-ink-faint">
+          <time dateTime={comment.createdAt} className="text-caption text-ink-faint">
             {formatDateTime(comment.createdAt)}
-            {comment.editedAt && ' · edited'}
+            {comment.editedAt && ', edited'}
           </time>
         </div>
 
@@ -227,22 +237,26 @@ function CommentItem({
           <p className="text-ui wrap-break-word whitespace-pre-wrap text-ink">{comment.content}</p>
         )}
 
-        {isOwn && canComment && !editing && (
+        {(canEdit || canDelete) && !editing && (
           <div className="flex gap-3">
-            <button
-              type="button"
-              onClick={() => setEditing(true)}
-              className="text-caption font-medium text-ink-muted hover:text-ink-strong"
-            >
-              Edit
-            </button>
-            <button
-              type="button"
-              onClick={onDelete}
-              className="text-caption font-medium text-ink-muted hover:text-coral-deep"
-            >
-              Delete
-            </button>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => setEditing(true)}
+                className="text-caption font-medium text-ink-muted hover:text-ink-strong"
+              >
+                Edit
+              </button>
+            )}
+            {canDelete && (
+              <button
+                type="button"
+                onClick={onDelete}
+                className="text-caption font-medium text-ink-muted hover:text-coral-deep"
+              >
+                Delete
+              </button>
+            )}
           </div>
         )}
       </div>

@@ -75,7 +75,7 @@ export function CardGrid({ place, canEdit, disabled, onRun, onFill, onImport }: 
                 setChoosingTone(null)
                 onRun(choosingTone, tone)
               }}
-              className="rounded-full bg-canvas px-3 py-1.5 text-small text-ink-strong ring-1 ring-line ring-inset hover:bg-surface-soft disabled:opacity-50"
+              className="rounded-field bg-canvas px-3 py-1.5 text-small text-ink-strong ring-1 ring-line ring-inset hover:bg-surface-soft disabled:opacity-50"
             >
               {label}
             </button>
@@ -103,7 +103,7 @@ export function CardGrid({ place, canEdit, disabled, onRun, onFill, onImport }: 
             type="button"
             disabled={disabled}
             onClick={() => choose(card)}
-            className="flex min-w-0 items-center gap-2 rounded-card bg-canvas px-3 py-2.5 text-left text-small font-medium text-ink-strong ring-1 ring-line-soft ring-inset transition-colors hover:bg-surface-soft hover:ring-line disabled:opacity-50"
+            className="flex min-w-0 items-center gap-2 rounded-card bg-canvas px-3 py-2.5 text-left text-small font-medium text-ink-strong ring-1 ring-line ring-inset transition-colors hover:bg-surface-mist hover:ring-line-strong disabled:opacity-50"
           >
             <span className="flex size-7 shrink-0 items-center justify-center rounded-field bg-sky-wash text-sky-deep">
               {icons[card.icon]}

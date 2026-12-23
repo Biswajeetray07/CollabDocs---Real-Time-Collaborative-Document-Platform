@@ -444,7 +444,7 @@ function Canvas({
             gap={20}
             size={1.5}
             color="var(--color-line-strong)"
-            bgColor="var(--color-surface-soft)"
+            bgColor="var(--color-desk)"
           />
           {presence && <BoardTeammates presence={presence} boxes={boxes} />}
           <ZoomButtons />

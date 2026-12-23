@@ -65,9 +65,9 @@ function SharedCard({
   return (
     <Link
       to={documentUrl(document.workspaceId, document.documentId)}
-      className="flex h-full items-start gap-3 rounded-card bg-canvas p-3 ring-1 ring-line-soft ring-inset transition-shadow hover:ring-line-strong"
+      className="flex h-full items-start gap-3 rounded-card bg-canvas p-3 shadow-edge transition-shadow hover:shadow-stock"
     >
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-field bg-cyan-wash text-cyan-deep">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-field bg-sky-wash text-sky-deep">
         <DocumentTypeIcon type={document.type} className="size-4" />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
@@ -80,7 +80,7 @@ function SharedCard({
         </span>
         <span className="flex flex-wrap items-center gap-2">
           <Tag tone={accessTones[document.permission]}>{accessLabels[document.permission]}</Tag>
-          <span className="font-mono text-caption text-ink-faint">
+          <span className="text-caption text-ink-faint">
             {formatShortDate(document.sharedAt)}
           </span>
         </span>

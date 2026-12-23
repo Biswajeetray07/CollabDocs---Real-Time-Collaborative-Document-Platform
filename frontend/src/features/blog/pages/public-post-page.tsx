@@ -63,7 +63,7 @@ export default function PublicPostPage() {
           <PageSpinner label="Loading the post" />
         )}
       </main>
-      <footer className="mt-16 flex items-center gap-2 border-t border-line-soft pt-6 text-small text-ink-faint">
+      <footer className="mt-16 flex items-center gap-2 border-t border-line pt-6 text-small text-ink-muted">
         Written with
         <Link to="/" aria-label="CollabDocs home">
           <Logo />

@@ -69,13 +69,14 @@ export function PageView({ editor, makePages, describe }: PageViewProps) {
             Laying out the pages…
           </>
         ) : (
-          `${describe?.(count) ?? pages} · To change the text, go back to writing`
+          `${describe?.(count) ?? pages}. To change the text, go back to writing.`
         )}
       </p>
-      <div ref={frame} className="-mx-5 overflow-hidden sm:-mx-9">
+      <div ref={frame} className="overflow-hidden">
+        {/* Each page is a sheet of its own on the desk (the padding keeps their edges in view). */}
         <div
           ref={sheets}
-          className="mx-auto flex w-max origin-top-left flex-col gap-4 *:ring-1 *:ring-line *:ring-inset"
+          className="mx-auto flex w-max origin-top-left flex-col gap-6 px-1 pt-px pb-3 *:shadow-stock"
         />
       </div>
     </div>

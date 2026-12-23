@@ -45,7 +45,7 @@ export default function ForgotPasswordPage() {
 
   return (
     <div className="flex flex-col gap-8">
-      <AuthPageHeader eyebrow="Password help" title="Reset your password">
+      <AuthPageHeader title="Reset your password">
         Enter the email you signed up with and we'll send you a 6-digit code.
       </AuthPageHeader>
 

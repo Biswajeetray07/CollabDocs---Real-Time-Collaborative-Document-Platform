@@ -8,11 +8,11 @@ export function EditReviewBar({ editor }: { editor: Editor }) {
   if (waiting === 0) return null
 
   return (
-    <div className="flex basis-full flex-wrap items-center gap-2 border-t border-line-soft pt-2">
+    <div className="flex basis-full flex-wrap items-center gap-2 border-t border-line pt-2">
       <button
         type="button"
         onClick={() => scrollToEdits(editor)}
-        className="text-small font-medium text-ink-strong hover:underline"
+        className="rounded-chip text-small font-medium text-ink-strong underline decoration-sky decoration-[1.5px] underline-offset-4 hover:decoration-sky-deep"
       >
         {waiting === 1 ? '1 suggested change' : `${waiting} suggested changes`}
       </button>
