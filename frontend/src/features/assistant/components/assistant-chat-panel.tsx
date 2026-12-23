@@ -17,8 +17,14 @@ import {
 } from '@/components/icons'
 import { SidePanel } from '@/components/layout/side-panel'
 import { IconButton } from '@/components/ui/button'
+import { blogKey } from '@/features/blog/hooks'
+import type { BlogDetails } from '@/features/blog/types'
 import { documentKeys, useDocument } from '@/features/documents/queries'
 import type { DocumentItem } from '@/features/documents/types'
+import { sourceSummary } from '@/features/paper/citations'
+import { paperKey } from '@/features/paper/hooks'
+import type { PaperDetails, PaperSource } from '@/features/paper/types'
+import { ImportResumeDialog } from '@/features/resume/components/import-resume-dialog'
 import { cn } from '@/lib/cn'
 import type { AssistantCard, CardPlace } from '../cards'
 import { useAssistantChat } from '../chat-store'
@@ -27,6 +33,7 @@ import {
   getActiveDocument,
   onAskAboutSelection,
   subscribeActiveDocument,
+  type ActiveDocument,
 } from '../editor-bridge'
 import type { AssistantInput, Tone } from '../types'
 import { AssistantMessageView } from './assistant-message'
@@ -34,6 +41,42 @@ import { CardGrid } from './card-grid'
 
 /** Matches the backend's limit on one message. */
 const MAX_INPUT = 8_000
+
+const intros: Record<CardPlace, string> = {
+  selection: 'Work on the text you selected, or ask anything.',
+  document: 'Ask about this document, or pick a quick action.',
+  prd: 'Let me draft this PRD with you, or ask about it.',
+  blog: 'Let me draft this post with you, or ask about it.',
+  paper: 'Let me guide you through this paper step by step, or structure text you pasted into it.',
+  resume: 'Import your old resume, let me write with you, or fit it to a job.',
+  roadmap: 'Ask about this roadmap, or pick a quick action.',
+  none: 'Ask anything, or let me draft something for you.',
+}
+
+const placeholders: Record<CardPlace, string> = {
+  selection: 'Ask about this document…',
+  document: 'Ask about this document…',
+  prd: 'Ask about this PRD…',
+  blog: 'Ask about this post…',
+  paper: 'Ask about this paper…',
+  resume: 'Ask about this resume…',
+  roadmap: 'Ask about this roadmap…',
+  none: 'Ask the assistant…',
+}
+
+/** "lecun2015deep: Deep learning (LeCun et al., 2015 · Nature)", at most as long as is accepted. */
+const sourceLine = (source: PaperSource) =>
+  `${source.id}: ${source.title.slice(0, 150)} (${sourceSummary(source)})`.slice(0, 300)
+
+function placeOf(document: ActiveDocument | null): CardPlace {
+  if (!document) return 'none'
+  if (document.type === 'ROADMAP') return 'roadmap'
+  if (document.hasSelection) return 'selection'
+  if (document.type === 'PRD') return 'prd'
+  if (document.type === 'RESEARCH_PAPER') return 'paper'
+  if (document.type === 'RESUME') return 'resume'
+  return document.type === 'BLOG_POST' ? 'blog' : 'document'
+}
 
 interface AssistantChatPanelProps {
   workspaceId: string
@@ -50,11 +93,12 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
   const [text, setText] = useState('')
   const [pendingCard, setPendingCard] = useState<AssistantCard | null>(null)
   const [showCards, setShowCards] = useState(false)
+  const [importing, setImporting] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const logRef = useRef<HTMLDivElement>(null)
 
   const document = useDocumentText ? openDocument : null
-  const place: CardPlace = !document ? 'none' : document.hasSelection ? 'selection' : 'document'
+  const place = placeOf(document)
   const content = text.trim()
 
   // "Ask AI" beside selected text: show the cards for the selection, ready to type a question.
@@ -79,17 +123,30 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
     }
   }, [messages.length, lastContent])
 
+  /** The open document as it is now, unless you switched it off. */
+  function capture() {
+    if (!document) return null
+    const key = documentKeys.document(workspaceId, document.documentId)
+    const captured = captureDocument(
+      queryClient.getQueryData<DocumentItem>(key)?.name || 'Untitled document',
+    )
+    if (!captured?.document) return captured
+    // Only a blog post has the first, and only a paper the second.
+    const { documentId } = document
+    const blog = queryClient.getQueryData<BlogDetails>(blogKey(workspaceId, documentId))
+    const paper = queryClient.getQueryData<PaperDetails>(paperKey(workspaceId, documentId))
+    return {
+      ...captured,
+      document: {
+        ...captured.document,
+        ...(blog && { post: { summary: blog.summary, tags: blog.tags } }),
+        ...(paper && { paper: { format: paper.format, sources: paper.sources.map(sourceLine) } }),
+      },
+    }
+  }
+
   function send(input: Pick<AssistantInput, 'text' | 'card' | 'tone'>) {
-    const name =
-      document &&
-      queryClient.getQueryData<DocumentItem>(documentKeys.document(workspaceId, document.documentId))
-        ?.name
-    const captured = document ? captureDocument(name || 'Untitled document') : null
-    chat.send({
-      ...input,
-      document: captured?.document ?? null,
-      replaceTarget: captured?.replaceTarget ?? null,
-    })
+    chat.send({ ...input, ...capture() })
     setShowCards(false)
   }
 
@@ -129,6 +186,7 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
       disabled={busy}
       onRun={runCard}
       onFill={fillCard}
+      onImport={() => setImporting(true)}
     />
   )
 
@@ -173,11 +231,7 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
                 How can I help?
               </h3>
               <p className="text-small text-ink-muted">
-                {place === 'selection'
-                  ? 'Work on the text you selected, or ask anything.'
-                  : place === 'document'
-                    ? 'Ask about this document, or pick a quick action.'
-                    : 'Ask anything, or let me draft something for you.'}
+                {intros[place]}
               </p>
             </div>
             {cards}
@@ -189,8 +243,10 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
               message={message}
               workspaceId={workspaceId}
               isLast={index === messages.length - 1 && !busy}
-              onRegenerate={() => chat.regenerate()}
+              onRegenerate={() => chat.regenerate(capture())}
               onRate={(rating) => chat.rate(message.id, rating)}
+              onShowEdits={() => chat.showEdits(message.id)}
+              onAnswer={(answer) => send({ text: answer })}
             />
           ))
         )}
@@ -229,9 +285,7 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
             onKeyDown={handleKeyDown}
             rows={1}
             aria-label="Ask the assistant"
-            placeholder={
-              pendingCard?.placeholder ?? (document ? 'Ask about this document…' : 'Ask the assistant…')
-            }
+            placeholder={pendingCard?.placeholder ?? placeholders[place]}
             aria-invalid={content.length > MAX_INPUT || undefined}
             className="field-sizing-content max-h-40 min-h-10 flex-1 resize-none rounded-field bg-canvas px-3 py-2 text-small text-ink ring-1 ring-line ring-inset placeholder:text-ink-faint focus:ring-2 focus:ring-sky focus:outline-none"
           />
@@ -255,6 +309,18 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
           service.
         </p>
       </form>
+
+      {document?.type === 'RESUME' && document.canEdit && (
+        <ImportResumeDialog
+          open={importing}
+          onClose={() => setImporting(false)}
+          workspaceId={workspaceId}
+          documentId={document.documentId}
+          onSort={(oldText) =>
+            send({ text: `Sort my old resume into this one:\n\n${oldText}`, card: 'import_resume' })
+          }
+        />
+      )}
     </SidePanel>
   )
 }

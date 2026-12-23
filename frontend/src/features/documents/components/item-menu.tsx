@@ -20,7 +20,7 @@ interface ItemMenuProps {
   permissions?: ItemPermissions
 }
 
-/** ⋯ for a folder or document: new inside (folders), rename, move, delete. */
+/** ⋯ for a folder or document: rename, move, delete. */
 export function ItemMenu({ target, revealOnHover = false, permissions }: ItemMenuProps) {
   const actions = useDocumentActions()
   const can = permissions ?? {
@@ -29,9 +29,6 @@ export function ItemMenu({ target, revealOnHover = false, permissions }: ItemMen
     remove: actions.canEdit,
   }
   if (!can.rename && !can.move && !can.remove) return null
-
-  const isFolder = target.kind === 'folder'
-  const canCreateInside = isFolder && actions.canEdit
 
   return (
     <Menu
@@ -43,17 +40,6 @@ export function ItemMenu({ target, revealOnHover = false, permissions }: ItemMen
       )}
       trigger={<MoreIcon className="size-4" />}
     >
-      {canCreateInside && (
-        <>
-          <MenuItem onSelect={() => actions.createDocument(target.item.id)}>
-            New document here
-          </MenuItem>
-          <MenuItem onSelect={() => actions.createFolder(target.item.id)}>
-            New folder here
-          </MenuItem>
-          <MenuSeparator />
-        </>
-      )}
       {can.rename && <MenuItem onSelect={() => actions.rename(target)}>Rename…</MenuItem>}
       {can.move && <MenuItem onSelect={() => actions.move(target)}>Move to…</MenuItem>}
       {can.remove && (

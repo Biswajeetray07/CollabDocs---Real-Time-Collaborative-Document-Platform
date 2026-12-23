@@ -2,8 +2,10 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { DocumentIcon, FolderIcon, GridIcon, PlusIcon, RowsIcon } from '@/components/icons'
 import { Button, IconButton } from '@/components/ui/button'
+import { buttonStyles } from '@/components/ui/button-styles'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Eyebrow } from '@/components/ui/eyebrow'
+import { Menu } from '@/components/ui/menu'
 import { QueryError } from '@/components/ui/query-error'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/cn'
@@ -16,7 +18,10 @@ import { documentUrl, folderUrl } from '../paths'
 import { useWorkspaceTree } from '../queries'
 import { parentKey, type Tree } from '../tree'
 import type { TreeItem } from '../types'
+import { DocumentTypeIcon } from './document-type-icon'
 import { ItemMenu } from './item-menu'
+import { NewDocumentItems } from './new-document-items'
+import { NewItemMenu } from './new-item-menu'
 
 interface FolderContentsProps {
   /** null = the workspace root. */
@@ -105,14 +110,23 @@ export function FolderContents({ folderId, title, showCreate = true }: FolderCon
               >
                 New folder
               </Button>
-              <Button
-                size="sm"
-                loading={actions.creatingDocument}
-                icon={<PlusIcon className="size-4" />}
-                onClick={() => actions.createDocument(folderId)}
+              <Menu
+                label="New document"
+                triggerClassName={buttonStyles({ size: 'sm' })}
+                trigger={
+                  <>
+                    {actions.creatingDocument ? (
+                      <Spinner className="size-4" />
+                    ) : (
+                      <PlusIcon className="size-4" />
+                    )}
+                    New document
+                  </>
+                }
+                menuClassName="min-w-48"
               >
-                New document
-              </Button>
+                <NewDocumentItems folderId={folderId} />
+              </Menu>
             </>
           )}
         </div>
@@ -177,7 +191,11 @@ function Item({ entry, tree, workspaceId, view }: ItemProps) {
         isFolder ? 'bg-amber-wash text-amber-deep' : 'bg-sky-wash text-sky-deep',
       )}
     >
-      {isFolder ? <FolderIcon className="size-4" /> : <DocumentIcon className="size-4" />}
+      {entry.kind === 'folder' ? (
+        <FolderIcon className="size-4" />
+      ) : (
+        <DocumentTypeIcon type={entry.item.type} className="size-4" />
+      )}
     </span>
   )
 
@@ -202,7 +220,8 @@ function Item({ entry, tree, workspaceId, view }: ItemProps) {
             <span className="truncate font-mono text-caption text-ink-faint">{meta}</span>
           </span>
         </Link>
-        <div className="absolute top-2 right-2">
+        <div className="absolute top-2 right-2 flex">
+          {entry.kind === 'folder' && <NewItemMenu folder={entry.item} />}
           <ItemMenu target={entry} />
         </div>
       </li>
@@ -227,7 +246,10 @@ function Item({ entry, tree, workspaceId, view }: ItemProps) {
           {meta}
         </span>
       </Link>
-      <ItemMenu target={entry} />
+      <div className="flex shrink-0">
+        {entry.kind === 'folder' && <NewItemMenu folder={entry.item} />}
+        <ItemMenu target={entry} />
+      </div>
     </li>
   )
 }

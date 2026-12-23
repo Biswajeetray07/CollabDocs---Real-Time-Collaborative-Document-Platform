@@ -1,4 +1,5 @@
 import { prisma } from "../../lib/prisma.js";
+import type { DocumentType } from "../../generated/prisma/client.js";
 
 export const RECENT_DOCUMENT_SELECT = {
   lastOpenedAt: true,
@@ -6,6 +7,7 @@ export const RECENT_DOCUMENT_SELECT = {
     select: {
       id: true,
       name: true,
+      type: true,
       workspaceId: true,
       folderId: true,
       createdAt: true,
@@ -20,6 +22,7 @@ export type RecentDocumentRecord = {
   document: {
     id: string;
     name: string;
+    type: DocumentType;
     workspaceId: string;
     folderId: string | null;
     createdAt: Date;

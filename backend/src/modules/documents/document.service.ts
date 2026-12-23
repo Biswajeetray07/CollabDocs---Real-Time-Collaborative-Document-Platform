@@ -23,13 +23,42 @@ import {
   Prisma,
   ActivityEventType,
 } from "../../generated/prisma/client.js";
-import { NotFoundError, ForbiddenError } from "../../errors/app.error.js";
+import { NotFoundError, ForbiddenError, ConflictError } from "../../errors/app.error.js";
 import { prisma } from "../../lib/prisma.js";
 import { documentAccessService } from "../document-access/document-access.service.js";
 import { collaborationHooks } from "../collaboration/collab.hooks.js";
 import { activityRecorder } from "../activity/activity.recorder.js";
 
+export const DOCUMENT_NAME_TAKEN_MESSAGE =
+  "A document with this name already exists in this location";
+
+/**
+ * A unique violation on the documents table. Its only unique keys besides the primary key are
+ * the documents_workspace_*_lower_name_idx indexes (one name per location), so any P2002 from a
+ * document create, rename or move means the name was taken concurrently, after the pre-check.
+ */
+function isDuplicateNameError(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
+}
+
 export class DocumentService {
+  /**
+   * Rejects a name already used by another document in the same location (a folder, or the
+   * root when `folderId` is null), ignoring case and surrounding spaces. `exceptDocumentId` is
+   * the document being renamed or moved, so it never conflicts with itself.
+   */
+  private async assertNameAvailable(
+    workspaceId: string,
+    folderId: string | null,
+    name: string,
+    exceptDocumentId?: string,
+  ): Promise<void> {
+    const existing = await documentRepository.findByNameInLocation(workspaceId, folderId, name);
+    if (existing && existing.id !== exceptDocumentId) {
+      throw new ConflictError(DOCUMENT_NAME_TAKEN_MESSAGE);
+    }
+  }
+
   /**
    * Helper to assert that the actor has mutation permissions in this workspace.
    * OWNER, ADMIN, and EDITOR are allowed to mutate documents.
@@ -86,7 +115,10 @@ export class DocumentService {
       }
     }
 
-    // 3. Persist the new document (DATA-08). The workspace row is locked FOR SHARE first, so
+    // 3. Reject a name already used in that location (the unique index backs this up below)
+    await this.assertNameAvailable(workspaceId, input.folderId ?? null, input.name);
+
+    // 4. Persist the new document (DATA-08). The workspace row is locked FOR SHARE first, so
     //    the insert cannot land after a concurrent workspace deletion has taken its workspace
     //    lock (and so after its comment cleanup): either this commits first and the deletion
     //    then locks and removes the new document, or this waits and finds the workspace gone.
@@ -104,6 +136,7 @@ export class DocumentService {
               workspaceId,
               name: input.name,
               folderId: input.folderId ?? null,
+              type: input.type,
               createdById: actorUserId,
             },
             tx,
@@ -115,6 +148,9 @@ export class DocumentService {
         },
       );
     } catch (error) {
+      if (isDuplicateNameError(error)) {
+        throw new ConflictError(DOCUMENT_NAME_TAKEN_MESSAGE);
+      }
       return this.rethrowMissingFolderAsNotFound(error, workspaceId, input.folderId);
     }
 
@@ -199,12 +235,28 @@ export class DocumentService {
       throw new ForbiddenError("You do not have permission to rename this document");
     }
 
+    // Reject a name another document in the same location already uses. Renaming a document
+    // to its own name in different case ("notes" -> "Notes") is allowed.
+    const current = await documentRepository.findById(workspaceId, documentId);
+    if (!current) {
+      throw new NotFoundError("Document not found");
+    }
+    await this.assertNameAvailable(workspaceId, current.folderId, input.name, documentId);
+
     // Old name for the activity feed (null when no activity sink is installed)
     const before = await activityRecorder.documentSnapshot(workspaceId, documentId);
 
-    const updated = await documentRepository.update(workspaceId, documentId, {
-      name: input.name,
-    });
+    let updated: Awaited<ReturnType<typeof documentRepository.update>>;
+    try {
+      updated = await documentRepository.update(workspaceId, documentId, {
+        name: input.name,
+      });
+    } catch (error) {
+      if (isDuplicateNameError(error)) {
+        throw new ConflictError(DOCUMENT_NAME_TAKEN_MESSAGE);
+      }
+      throw error;
+    }
 
     if (!updated) {
       throw new NotFoundError("Document not found");
@@ -256,6 +308,13 @@ export class DocumentService {
       targetFolderName = targetFolder.name;
     }
 
+    // Reject the move when the destination already holds a document with this name
+    const current = await documentRepository.findById(workspaceId, documentId);
+    if (!current) {
+      throw new NotFoundError("Document not found");
+    }
+    await this.assertNameAvailable(workspaceId, input.folderId, current.name, documentId);
+
     // Origin folder for the activity feed (null when no activity sink is installed)
     const before = await activityRecorder.documentSnapshot(workspaceId, documentId);
 
@@ -267,6 +326,9 @@ export class DocumentService {
         input.folderId,
       );
     } catch (error) {
+      if (isDuplicateNameError(error)) {
+        throw new ConflictError(DOCUMENT_NAME_TAKEN_MESSAGE);
+      }
       return this.rethrowMissingFolderAsNotFound(error, workspaceId, input.folderId);
     }
 

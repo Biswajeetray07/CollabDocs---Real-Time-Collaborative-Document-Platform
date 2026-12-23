@@ -1,83 +1,69 @@
-import { useEffect, useEffectEvent, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from 'react'
 import { EditorContent, useEditor, type JSONContent } from '@tiptap/react'
 import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
+import { EyeIcon, PenIcon } from '@/components/icons'
 import { usePanels } from '@/components/layout/panels'
+import { Button } from '@/components/ui/button'
 import { Notice } from '@/components/ui/notice'
 import { Spinner } from '@/components/ui/spinner'
 import { Tag } from '@/components/ui/tag'
 import { askAboutSelection, registerAssistantEditor } from '@/features/assistant/editor-bridge'
-import { useCurrentUser } from '@/features/auth/session'
 import { CommentAffordances } from '@/features/comments/components/comment-affordances'
 import type { CommentUiStore } from '@/features/comments/editor/comment-ui-store'
-import { commentKeys } from '@/features/comments/queries'
-import { documentKeys } from '@/features/documents/queries'
-import { sharingKeys } from '@/features/sharing/queries'
-import { cn } from '@/lib/cn'
-import { CollabSession, type ClosedReason, type SyncStatus } from '../collab-session'
+import { BlogStrip } from '@/features/blog/components/blog-strip'
+import { OutlineMenu } from '@/features/blog/components/outline-menu'
+import type { DocumentType } from '@/features/documents/types'
+import { CiteDialog } from '@/features/paper/components/cite-dialog'
+import { MathDialog } from '@/features/paper/components/math-dialog'
+import { PageView } from '@/features/paper/components/page-view'
+import { PaperSheet } from '@/features/paper/components/paper-sheet'
+import { PaperStrip } from '@/features/paper/components/paper-strip'
+import { usePaperDetails } from '@/features/paper/hooks'
+import { paperPages } from '@/features/paper/lay-out-pages'
+import { resumePages } from '@/features/resume/build-resume'
+import { ResumeStrip } from '@/features/resume/components/resume-strip'
+import { describeLength } from '@/features/resume/designs'
+import { useResumeDetails } from '@/features/resume/hooks'
+import { cite, selectedCites, typeAtSign } from '../citation'
+import type { SyncStatus } from '../collab-session'
+import { editReview } from '../edit-suggestions'
+import { mathAtCursor, putMath, removeMath, selectedMath, typeDollarSign } from '../equation'
 import { collaborativeExtensions } from '../extensions'
-import { initialsOf, type Person } from '../presence'
+import { setPaperDetails } from '../paper-extensions'
+import type { Person } from '../presence'
+import { useCollabSession } from '../use-collab-session'
+import { ClosedNotice, PresenceAvatars, SaveStatus } from './collab-status'
+import { EditReviewBar } from './edit-review-bar'
 import { EditorToolbar } from './editor-toolbar'
+import { ExportMenu } from './export-menu'
 import StaticDocument from './static-document'
 
 interface DocumentEditorProps {
   workspaceId: string
   documentId: string
+  /** Title and file name of exports. */
+  name: string
+  type: DocumentType
   /** The page's comments: highlighted in the text, and started from it if you may comment. */
   comments?: { store: CommentUiStore; canComment: boolean }
+  /** You are a workspace owner or admin: publishing (blog posts only). */
+  canPublish: boolean
 }
 
 /**
  * The live, shared editor of one document (loaded lazily by the document page; mount it with
  * key={documentId}). Saving is automatic: the server keeps every change it confirms.
  */
-export default function DocumentEditor({ workspaceId, documentId, comments }: DocumentEditorProps) {
-  const currentUser = useCurrentUser()
-  const [session] = useState(
-    () =>
-      new CollabSession(documentId, {
-        id: currentUser.id,
-        name: currentUser.name ?? currentUser.email.split('@')[0],
-      }),
-  )
-  const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot)
-  const queryClient = useQueryClient()
-
-  const onJoined = useEffectEvent(() => {
-    // Opening the document recorded a visit.
-    void queryClient.invalidateQueries({ queryKey: documentKeys.recent() })
-    // Comment events only arrive while joined: after a gap (reconnect), catch up.
-    void queryClient.invalidateQueries({ queryKey: commentKeys.all(workspaceId, documentId) })
-  })
-  const onGone = useEffectEvent(() => {
-    // Lets the page find out (deleted → "Document not found").
-    void queryClient.invalidateQueries({ queryKey: documentKeys.document(workspaceId, documentId) })
-  })
-
-  const onAccessChanged = useEffectEvent(() => {
-    // The page's buttons (rename, share...) follow your new permission.
-    void queryClient.invalidateQueries({ queryKey: sharingKeys.access(workspaceId, documentId) })
-  })
-
-  useEffect(
-    () =>
-      session.start({
-        onJoined: () => onJoined(),
-        onGone: () => onGone(),
-        onAccessChanged: () => onAccessChanged(),
-      }),
-    [session],
-  )
-
-  // Leaving with changes the server has not confirmed yet: the browser asks first.
-  useEffect(() => {
-    if (!snapshot.unsaved) return
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [snapshot.unsaved])
-
+export default function DocumentEditor({
+  workspaceId,
+  documentId,
+  name,
+  type,
+  comments,
+  canPublish,
+}: DocumentEditorProps) {
+  const { session, snapshot } = useCollabSession(workspaceId, documentId)
   const { phase, canEdit, status, doc, awareness, generation, people } = snapshot
 
   if (phase.kind === 'closed') return <ClosedNotice reason={phase.reason} />
@@ -113,7 +99,10 @@ export default function DocumentEditor({ workspaceId, documentId, comments }: Do
       {phase.kind === 'failed' && <Notice tone="error">{phase.message}</Notice>}
       <LiveEditor
         key={generation}
+        workspaceId={workspaceId}
         documentId={documentId}
+        name={name}
+        type={type}
         doc={doc}
         awareness={awareness}
         user={{ name: session.user.name, color: session.color }}
@@ -126,13 +115,17 @@ export default function DocumentEditor({ workspaceId, documentId, comments }: Do
         onSeeded={() => session.markSeeded()}
         commentStore={comments?.store ?? null}
         canComment={comments?.canComment ?? false}
+        canPublish={canPublish}
       />
     </div>
   )
 }
 
 interface LiveEditorProps {
+  workspaceId: string
   documentId: string
+  name: string
+  type: DocumentType
   doc: Y.Doc
   awareness: Awareness
   user: { name: string; color: string }
@@ -147,10 +140,14 @@ interface LiveEditorProps {
   onSeeded: () => void
   commentStore: CommentUiStore | null
   canComment: boolean
+  canPublish: boolean
 }
 
 function LiveEditor({
+  workspaceId,
   documentId,
+  name,
+  type,
   doc,
   awareness,
   user,
@@ -163,12 +160,26 @@ function LiveEditor({
   onSeeded,
   commentStore,
   canComment,
+  canPublish,
 }: LiveEditorProps) {
+  // Research papers: choosing what to cite, and whether "@" was typed for it.
+  const [citing, setCiting] = useState<'typed' | 'button' | null>(null)
+  // The same for a formula, and "$$".
+  const [writingMath, setWritingMath] = useState<'typed' | 'button' | null>(null)
+
   // Mounted per Yjs document (key={generation}), so the options never need to change.
   const editor = useEditor({
     // No server rendering here: the editor exists from the first render (never null).
     immediatelyRender: true,
-    extensions: collaborativeExtensions({ doc, awareness, user, comments: commentStore }),
+    extensions: collaborativeExtensions({
+      type,
+      doc,
+      awareness,
+      user,
+      comments: commentStore,
+      onCite: (typed) => setCiting(typed ? 'typed' : 'button'),
+      onMath: (typed) => setWritingMath(typed ? 'typed' : 'button'),
+    }),
     editable,
     editorProps: { attributes: { class: 'doc-prose', 'aria-label': 'Document text' } },
   })
@@ -186,8 +197,15 @@ function LiveEditor({
 
   // The assistant panel reads this document and its selection, and may write answers into it.
   useEffect(
-    () => registerAssistantEditor({ documentId, editor, canEdit: editable }),
-    [documentId, editor, editable],
+    () =>
+      registerAssistantEditor({
+        documentType: type,
+        documentId,
+        editor,
+        review: editReview,
+        canEdit: editable,
+      }),
+    [type, documentId, editor, editable],
   )
 
   // Comments are placed on the text once it is the synced shared document.
@@ -211,18 +229,107 @@ function LiveEditor({
     seeded()
   }, [editor, seed])
 
-  return (
+  const isBlogPost = type === 'BLOG_POST'
+  const isResearchPaper = type === 'RESEARCH_PAPER'
+  const isResume = type === 'RESUME'
+
+  const paperDetails = usePaperDetails(workspaceId, documentId, { enabled: isResearchPaper })
+  const paper = paperDetails.data
+  const paperFormat = paper?.format
+  const sources = paper?.sources
+  useEffect(() => {
+    if (paperFormat && sources) setPaperDetails(editor, { format: paperFormat, sources })
+  }, [editor, paperFormat, sources])
+
+  function stopCiting() {
+    // Closed without choosing: they wanted the character.
+    if (citing === 'typed' && editor.isEditable) typeAtSign(editor)
+    setCiting(null)
+  }
+
+  function stopWritingMath() {
+    if (writingMath === 'typed' && editor.isEditable) typeDollarSign(editor)
+    setWritingMath(null)
+  }
+
+  const resumeDetails = useResumeDetails(workspaceId, documentId, { enabled: isResume })
+  const resume = resumeDetails.data
+
+  /** For Page view and the PDF of documents that have pages of their own. */
+  const makePages = useMemo(() => {
+    const { schema } = editor
+    if (paper) return (content: JSONContent) => paperPages(schema, name, paper, content)
+    if (resume) return (content: JSONContent) => resumePages(schema, resume, content)
+    return undefined
+  }, [editor, name, paper, resume])
+
+  const [pageView, setPageView] = useState(false)
+  const showsPages = pageView && makePages !== undefined
+
+  const page = (
     <Paper>
       {/* The card's top strip; stays in view under the app's top bar (h-14) while you scroll. */}
       <div className="sticky top-14 z-20 -mx-6 mb-6 flex flex-wrap items-center justify-between gap-2 rounded-t-panel border-b border-line-soft bg-canvas/95 px-3 py-2 backdrop-blur sm:-mx-10 sm:px-4">
-        {canEdit ? <EditorToolbar editor={editor} /> : <Tag tone="grey">View only</Tag>}
+        {showsPages ? (
+          <Tag tone="grey">Page view</Tag>
+        ) : canEdit ? (
+          <EditorToolbar
+            editor={editor}
+            type={type}
+            onCite={() => setCiting('button')}
+            onMath={() => setWritingMath('button')}
+          />
+        ) : (
+          <Tag tone="grey">View only</Tag>
+        )}
         <div className="ml-auto flex items-center gap-3">
+          {makePages && (
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={showsPages ? <PenIcon className="size-4" /> : <EyeIcon className="size-4" />}
+              onClick={() => setPageView(!showsPages)}
+            >
+              {showsPages ? 'Back to writing' : 'Page view'}
+            </Button>
+          )}
+          {(isBlogPost || isResearchPaper) && !showsPages && (
+            <OutlineMenu editor={editor} paperFormat={paperFormat} />
+          )}
           <PresenceAvatars people={people} />
           <SaveStatus status={status} />
+          <ExportMenu
+            editor={editor}
+            name={name}
+            type={type}
+            makePages={makePages}
+            paper={paper}
+            resume={resume}
+          />
         </div>
+        {editable && !showsPages && <EditReviewBar editor={editor} />}
       </div>
-      <EditorContent editor={editor} />
-      {commentStore && live && (
+      {showsPages && (
+        <PageView
+          editor={editor}
+          makePages={makePages}
+          describe={resume && ((count) => describeLength(count, resume.design))}
+        />
+      )}
+      {/* Only hidden behind the pages: the editor stays as it was left. */}
+      <div hidden={showsPages}>
+        {isResearchPaper ? (
+          <PaperSheet name={name} details={paper}>
+            <EditorContent editor={editor} />
+          </PaperSheet>
+        ) : (
+          <EditorContent
+            editor={editor}
+            className={isBlogPost ? 'article-text' : isResume ? 'resume-text' : undefined}
+          />
+        )}
+      </div>
+      {commentStore && live && !showsPages && (
         <CommentAffordances
           editor={editor}
           store={commentStore}
@@ -232,90 +339,80 @@ function LiveEditor({
       )}
     </Paper>
   )
-}
-
-/** Who else has the document open; at most a few avatars, then "+N". */
-const MAX_AVATARS = 4
-
-function PresenceAvatars({ people }: { people: Person[] }) {
-  if (people.length === 0) {
-    return <span className="font-mono text-caption text-ink-faint">Only you</span>
-  }
-  const shown = people.slice(0, MAX_AVATARS)
-  const hidden = people.slice(MAX_AVATARS)
-  const names = people.map((person) => person.name).join(', ')
-
-  return (
-    <div className="flex items-center" role="group" aria-label={`Also here: ${names}`}>
-      {shown.map((person) => (
-        <span
-          key={person.id}
-          title={person.name}
-          style={{ backgroundColor: person.color }}
-          className="-ml-1.5 inline-flex size-7 items-center justify-center rounded-full font-semibold text-micro text-white ring-2 ring-canvas select-none first:ml-0"
-        >
-          {initialsOf(person.name)}
-        </span>
-      ))}
-      {hidden.length > 0 && (
-        <span
-          title={hidden.map((person) => person.name).join(', ')}
-          className="-ml-1.5 inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-grey-wash px-1.5 font-mono text-micro text-grey-deep ring-2 ring-canvas"
-        >
-          +{hidden.length}
-        </span>
-      )}
-    </div>
-  )
-}
-
-const statusText: Record<SyncStatus, string> = {
-  connecting: 'Connecting…',
-  offline: 'Offline · changes sync when you reconnect',
-  saving: 'Saving…',
-  saved: 'Saved',
-}
-
-function SaveStatus({ status }: { status: SyncStatus }) {
-  return (
-    <p
-      role="status"
-      className={cn(
-        'flex items-center gap-1.5 font-mono text-caption',
-        status === 'offline' ? 'text-amber-deep' : 'text-ink-faint',
-      )}
-    >
-      {status === 'saving' || status === 'connecting' ? (
-        <Spinner className="size-3" />
-      ) : (
-        <span
-          aria-hidden="true"
-          className={cn('size-1.5 rounded-full', status === 'offline' ? 'bg-amber' : 'bg-cyan')}
+  if (isResearchPaper) {
+    return (
+      <>
+        <PaperStrip
+          workspaceId={workspaceId}
+          documentId={documentId}
+          name={name}
+          query={paperDetails}
+          editor={editor}
+          canEdit={canEdit}
+          showsPages={showsPages}
         />
-      )}
-      {statusText[status]}
-    </p>
-  )
-}
+        {page}
+        {paper && (
+          <CiteDialog
+            open={citing !== null && editable}
+            workspaceId={workspaceId}
+            documentId={documentId}
+            details={paper}
+            cites={citing === null ? null : selectedCites(editor)}
+            onCite={(cites) => {
+              cite(editor, cites)
+              setCiting(null)
+            }}
+            onClose={stopCiting}
+          />
+        )}
+        <MathDialog
+          open={writingMath !== null && editable}
+          formula={writingMath === null ? null : mathAtCursor(editor, writingMath === 'typed')}
+          isNew={selectedMath(editor) === null}
+          onSave={(formula) => {
+            putMath(editor, formula, writingMath === 'typed')
+            setWritingMath(null)
+          }}
+          onRemove={() => {
+            removeMath(editor)
+            setWritingMath(null)
+          }}
+          onClose={stopWritingMath}
+        />
+      </>
+    )
+  }
+  if (isResume) {
+    return (
+      <>
+        <ResumeStrip
+          workspaceId={workspaceId}
+          documentId={documentId}
+          query={resumeDetails}
+          editor={editor}
+          makePages={makePages}
+          canEdit={canEdit}
+          showsPages={showsPages}
+        />
+        {page}
+      </>
+    )
+  }
+  if (!isBlogPost) return page
 
-const closedText: Record<ClosedReason, { title: string; body: string }> = {
-  DELETED: { title: 'This document was deleted', body: 'Someone deleted it while you had it open.' },
-  ACCESS_REVOKED: {
-    title: 'You no longer have access',
-    body: 'Your access to this workspace ended while the document was open.',
-  },
-  NOT_FOUND: {
-    title: "This document isn't available",
-    body: 'It may have been deleted, or you no longer have access to it.',
-  },
-}
-
-function ClosedNotice({ reason }: { reason: ClosedReason }) {
-  const { title, body } = closedText[reason]
   return (
-    <Notice tone="warning" title={title}>
-      {body}
-    </Notice>
+    <>
+      <BlogStrip
+        workspaceId={workspaceId}
+        documentId={documentId}
+        name={name}
+        editor={editor}
+        canEdit={canEdit}
+        canPublish={canPublish}
+      />
+      {page}
+    </>
   )
 }
 

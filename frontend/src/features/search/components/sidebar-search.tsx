@@ -190,7 +190,7 @@ function Results({
     )
   }
   if (items.length === 0) {
-    return <Note>Nothing in this workspace matches “{search.data.query}”.</Note>
+    return <Note>No names in this workspace match “{search.data.query}”.</Note>
   }
 
   const term = search.data.query
@@ -246,8 +246,6 @@ function ResultLink({
   location: string
   onNavigate: () => void
 }) {
-  const snippet = item.kind === 'document' ? item.result.snippet : null
-
   return (
     <NavLink
       to={itemUrl(item)}
@@ -260,17 +258,12 @@ function ResultLink({
         )
       }
     >
-      <ResultIcon kind={item.kind} size="sm" />
+      <ResultIcon item={item} size="sm" />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-ui text-ink-strong">
           <Highlighted text={item.result.name} term={term} />
         </span>
         <span className="truncate text-caption text-ink-faint">{location}</span>
-        {snippet && (
-          <span className="mt-0.5 line-clamp-2 text-caption text-ink-muted">
-            <Highlighted text={snippet} term={term} />
-          </span>
-        )}
       </span>
     </NavLink>
   )

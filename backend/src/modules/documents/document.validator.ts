@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DocumentType } from "../../generated/prisma/client.js";
 
 /**
  * Validates request payload for creating a new document.
@@ -14,6 +15,8 @@ export const createDocumentSchema = z.object({
     .uuid("Invalid folder ID format")
     .nullable()
     .optional(),
+  /** Omitted: a blank document. It cannot be changed later (rename and move reject it). */
+  type: z.enum(DocumentType, "Invalid document type").optional(),
 }).strict();
 
 export type CreateDocumentInput = z.infer<typeof createDocumentSchema>;

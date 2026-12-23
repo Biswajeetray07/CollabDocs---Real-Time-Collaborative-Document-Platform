@@ -9,9 +9,11 @@ import {
   HistoryIcon,
   InfoIcon,
   PenIcon,
+  RoadmapIcon,
   SearchIcon,
   ShorterIcon,
   SparkleIcon,
+  SubtopicIcon,
   TaskListIcon,
 } from '@/components/icons'
 import { cn } from '@/lib/cn'
@@ -32,6 +34,8 @@ const icons: Record<CardIcon, ReactNode> = {
   history: <HistoryIcon className="size-4" />,
   search: <SearchIcon className="size-4" />,
   document: <DocumentIcon className="size-4" />,
+  roadmap: <RoadmapIcon className="size-4" />,
+  subtopic: <SubtopicIcon className="size-4" />,
 }
 
 interface CardGridProps {
@@ -40,10 +44,12 @@ interface CardGridProps {
   disabled: boolean
   onRun: (card: AssistantCard, tone?: Tone) => void
   onFill: (card: AssistantCard) => void
+  /** Asks for the old resume. */
+  onImport: () => void
 }
 
-/** The quick actions for where you are: a 2×2 grid, the rest under "More". */
-export function CardGrid({ place, canEdit, disabled, onRun, onFill }: CardGridProps) {
+/** The quick actions for where you are: two in a row, the rest under "More". */
+export function CardGrid({ place, canEdit, disabled, onRun, onFill, onImport }: CardGridProps) {
   const { grid, more } = cardsFor(place, canEdit)
   const [showMore, setShowMore] = useState(false)
   const [choosingTone, setChoosingTone] = useState<AssistantCard | null>(null)
@@ -51,6 +57,7 @@ export function CardGrid({ place, canEdit, disabled, onRun, onFill }: CardGridPr
   function choose(card: AssistantCard) {
     if (card.mode === 'tone') setChoosingTone(card)
     else if (card.mode === 'fill') onFill(card)
+    else if (card.mode === 'import') onImport()
     else onRun(card)
   }
 

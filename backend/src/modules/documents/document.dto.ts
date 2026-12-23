@@ -1,6 +1,6 @@
-import type { DocumentRole } from "../../generated/prisma/client.js";
+import type { DocumentRole, DocumentType } from "../../generated/prisma/client.js";
 
-export type { DocumentRole };
+export type { DocumentRole, DocumentType };
 
 /**
  * Public Data Transfer Object (DTO) for a Document.
@@ -11,6 +11,8 @@ export interface DocumentDTO {
   workspaceId: string;
   folderId: string | null;
   name: string;
+  /** Decides the screen it opens in. */
+  type: DocumentType;
   createdById: string;
   createdAt: Date;
   updatedAt: Date;
@@ -25,6 +27,7 @@ export interface DocumentRecord {
   workspaceId: string;
   folderId: string | null;
   name: string;
+  type: DocumentType;
   createdById: string;
   createdAt: Date;
   updatedAt: Date;
@@ -39,6 +42,7 @@ export function toDocumentDTO(doc: DocumentRecord): DocumentDTO {
     workspaceId: doc.workspaceId,
     folderId: doc.folderId,
     name: doc.name,
+    type: doc.type,
     createdById: doc.createdById,
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
@@ -69,6 +73,7 @@ export interface SharedWithMeItemDTO {
   documentId: string;
   workspaceId: string;
   name: string;
+  type: DocumentType;
   /** The document's creator (Document.createdBy). Not workspace ownership; carries no permissions. */
   owner: SharedWithMeUserDTO;
   /** Who created the override; null if that account was deleted. */
@@ -106,6 +111,7 @@ export interface RawSharedWithMeRecord {
     id: string;
     workspaceId: string;
     name: string;
+    type: DocumentType;
     updatedAt: Date;
 
     createdBy: {
@@ -132,6 +138,7 @@ export function toSharedWithMeItemDTO(
     documentId: record.document.id,
     workspaceId: record.document.workspaceId,
     name: record.document.name,
+    type: record.document.type,
     owner: {
       id: record.document.createdBy.id,
       name: record.document.createdBy.name,

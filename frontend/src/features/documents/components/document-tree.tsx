@@ -1,15 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { NavLink, useMatch } from 'react-router'
-import {
-  ChevronRightIcon,
-  DocumentIcon,
-  FolderIcon,
-  PlusIcon,
-  RefreshIcon,
-} from '@/components/icons'
-import { buttonStyles } from '@/components/ui/button-styles'
+import { ChevronRightIcon, FolderIcon, RefreshIcon } from '@/components/icons'
 import { Eyebrow } from '@/components/ui/eyebrow'
-import { Menu, MenuItem } from '@/components/ui/menu'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/cn'
 import { useDocumentActions } from '../document-actions-context'
@@ -19,7 +11,9 @@ import { useWorkspaceTree } from '../queries'
 import { folderPath, parentKey, ROOT, type Tree } from '../tree'
 import { useDragSource, useDropTarget } from '../drag-and-drop'
 import type { DocumentItem, Folder, TreeItem } from '../types'
+import { DocumentTypeIcon } from './document-type-icon'
 import { ItemMenu } from './item-menu'
+import { NewItemMenu } from './new-item-menu'
 
 /**
  * Sidebar: the folders and documents of the current workspace. Render it keyed by workspace
@@ -65,28 +59,7 @@ export function DocumentTree({ onNavigate }: { onNavigate: () => void }) {
         )}
       >
         <Eyebrow>{rootDrop.isOver ? 'Move to the top level' : 'Documents'}</Eyebrow>
-        {actions.canEdit && (
-          <Menu
-            label="New document or folder"
-            align="end"
-            triggerClassName={buttonStyles({ variant: 'ghost', size: 'sm', iconOnly: true })}
-            trigger={<PlusIcon className="size-4" />}
-            menuClassName="min-w-48"
-          >
-            <MenuItem
-              icon={<DocumentIcon className="size-4" />}
-              onSelect={() => actions.createDocument(null)}
-            >
-              New document
-            </MenuItem>
-            <MenuItem
-              icon={<FolderIcon className="size-4" />}
-              onSelect={() => actions.createFolder(null)}
-            >
-              New folder
-            </MenuItem>
-          </Menu>
-        )}
+        <NewItemMenu folder={null} />
       </div>
 
       {error ? (
@@ -205,7 +178,10 @@ function FolderNode({
             }}
           />
         </div>
-        <ItemMenu target={target} revealOnHover />
+        <div className="flex shrink-0">
+          <NewItemMenu folder={folder} revealOnHover onChoose={() => setOpen(folder.id, true)} />
+          <ItemMenu target={target} revealOnHover />
+        </div>
       </Row>
       {open && (
         <ul className="flex flex-col gap-px">
@@ -252,7 +228,7 @@ function DocumentNode({
           <span className="size-6 shrink-0" />
           <TreeLink
             to={documentUrl(workspaceId, document.id)}
-            icon={<DocumentIcon className="size-4" />}
+            icon={<DocumentTypeIcon type={document.type} className="size-4" />}
             label={document.name}
             dragProps={dragProps}
             onClick={onNavigate}

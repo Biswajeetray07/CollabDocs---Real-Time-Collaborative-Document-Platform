@@ -1,3 +1,5 @@
+import type { DocumentType } from '@/features/documents/types'
+
 /** Search (backend module search): documents by name or text, folders by name. */
 
 /** The server answers 400 below this; nothing is sent until the query is this long. */
@@ -7,12 +9,10 @@ export const MAX_QUERY_LENGTH = 100
 /** Wait after the last key press before searching. */
 export const SEARCH_DEBOUNCE_MS = 250
 
-/** Where to search: one workspace, or every workspace you belong to. */
-export type SearchScope = 'workspace' | 'all'
-
 export interface DocumentSearchResult {
   id: string
   name: string
+  type: DocumentType
   workspaceId: string
   workspaceName: string
   folderId: string | null

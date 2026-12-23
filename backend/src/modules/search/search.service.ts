@@ -26,8 +26,8 @@ export class SearchService {
 
   private async search(scope: SearchScope, query: SearchQueryInput): Promise<SearchResultDTO> {
     const [documents, folders] = await Promise.all([
-      searchRepository.searchDocuments(scope, query.q, query.limit),
-      searchRepository.searchFolders(scope, query.q, query.limit),
+      searchRepository.searchDocuments(scope, query.q, query.limit, query.in),
+      searchRepository.searchFolders(scope, query.q, query.limit, query.in),
     ]);
 
     return {

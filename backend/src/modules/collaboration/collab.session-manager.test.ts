@@ -956,6 +956,45 @@ describe("live comments", () => {
   });
 });
 
+describe("live PRD details", () => {
+  it("tells every joined member of that PRD, and nobody else, that they changed", async () => {
+    createRow(DOC_ID);
+    createRow(DOC_2_ID);
+    grant(DOC_ID, ALICE, true);
+    grant(DOC_ID, VIEWER, false);
+    grant(DOC_2_ID, BOB, true);
+    const manager = makeManager();
+    const alice = makeClient("s1", ALICE);
+    const viewer = makeClient("s2", VIEWER);
+    const bob = makeClient("s3", BOB);
+    await joinOk(manager, alice);
+    await joinOk(manager, viewer);
+    await joinOk(manager, bob, DOC_2_ID);
+
+    manager.prdChanged(DOC_ID);
+
+    expect(alice.eventsNamed("prd:changed")).toEqual([{ documentId: DOC_ID }]);
+    expect(viewer.eventsNamed("prd:changed")).toEqual([{ documentId: DOC_ID }]);
+    expect(bob.eventsNamed("prd:changed")).toEqual([]);
+  });
+
+  it("does the same for a blog post, a research paper and a resume", async () => {
+    createRow(DOC_ID);
+    grant(DOC_ID, ALICE, true);
+    const manager = makeManager();
+    const alice = makeClient("s1", ALICE);
+    await joinOk(manager, alice);
+
+    manager.blogChanged(DOC_ID);
+    manager.paperChanged(DOC_ID);
+    manager.resumeChanged(DOC_ID);
+
+    expect(alice.eventsNamed("blog:changed")).toEqual([{ documentId: DOC_ID }]);
+    expect(alice.eventsNamed("paper:changed")).toEqual([{ documentId: DOC_ID }]);
+    expect(alice.eventsNamed("resume:changed")).toEqual([{ documentId: DOC_ID }]);
+  });
+});
+
 // =============================================================================
 
 describe("flushDocument", () => {

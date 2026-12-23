@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
-import { DocumentIcon, FolderIcon } from '@/components/icons'
+import { FolderIcon } from '@/components/icons'
+import { DocumentTypeIcon } from '@/features/documents/components/document-type-icon'
 import { cn } from '@/lib/cn'
+import type { SearchItem } from '../results'
 
 /** `text` with every case-insensitive occurrence of `term` marked. */
 export function Highlighted({ text, term }: { text: string; term: string }) {
@@ -26,25 +28,20 @@ export function Highlighted({ text, term }: { text: string; term: string }) {
 }
 
 /** The coloured square in front of a result: sky for documents, amber for folders. */
-export function ResultIcon({
-  kind,
-  size = 'md',
-}: {
-  kind: 'document' | 'folder'
-  size?: 'sm' | 'md'
-}) {
+export function ResultIcon({ item, size = 'md' }: { item: SearchItem; size?: 'sm' | 'md' }) {
+  const iconSize = size === 'md' ? 'size-4' : 'size-3.5'
   return (
     <span
       className={cn(
         'flex shrink-0 items-center justify-center rounded-field',
         size === 'md' ? 'mt-0.5 size-7' : 'mt-px size-6',
-        kind === 'document' ? 'bg-sky-wash text-sky-deep' : 'bg-amber-wash text-amber-deep',
+        item.kind === 'document' ? 'bg-sky-wash text-sky-deep' : 'bg-amber-wash text-amber-deep',
       )}
     >
-      {kind === 'document' ? (
-        <DocumentIcon className={size === 'md' ? 'size-4' : 'size-3.5'} />
+      {item.kind === 'document' ? (
+        <DocumentTypeIcon type={item.result.type} className={iconSize} />
       ) : (
-        <FolderIcon className={size === 'md' ? 'size-4' : 'size-3.5'} />
+        <FolderIcon className={iconSize} />
       )}
     </span>
   )

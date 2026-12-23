@@ -184,6 +184,7 @@ describe("Recent documents (real database)", () => {
     expect(recent.map((item) => item.name)).toEqual(["Newer", "Older"]);
     expect(recent[0]).toMatchObject({
       id: newer,
+      type: "DOCUMENT",
       workspaceId,
       workspaceName: expect.stringContaining(TEST_PREFIX),
       folderId: null,

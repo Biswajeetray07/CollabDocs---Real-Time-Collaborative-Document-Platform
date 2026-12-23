@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router'
+import { MathView } from '@/features/paper/components/math-view'
 import { parseMarkdown, type Inline } from '../markdown'
 
 /** An assistant answer, drawn from its Markdown (never as raw HTML). */
@@ -37,6 +38,8 @@ export function MarkdownView({ source }: { source: string }) {
                 <code>{block.text}</code>
               </pre>
             )
+          case 'math':
+            return <MathView key={index} latex={block.latex} isBlock />
           case 'rule':
             return <hr key={index} className="border-line-soft" />
           case 'table':
@@ -109,6 +112,8 @@ function Inlines({ inlines }: { inlines: Inline[] }) {
             {inline.text}
           </code>
         )
+      case 'math':
+        return <MathView key={index} latex={inline.text} isBlock={false} />
       case 'link':
         return inline.href.startsWith('/') ? (
           <Link key={index} to={inline.href} className="text-sky-deep underline">

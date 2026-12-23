@@ -80,6 +80,20 @@ export class MembershipRepository {
   }
 
   /**
+   * The user ids of every current member of a workspace (for real-time fan-out).
+   */
+  async findMemberUserIds(
+    workspaceId: string,
+    client: Prisma.TransactionClient | typeof prisma = prisma,
+  ): Promise<string[]> {
+    const rows = await client.workspaceMembership.findMany({
+      where: { workspaceId },
+      select: { userId: true },
+    });
+    return rows.map((row) => row.userId);
+  }
+
+  /**
    * Finds all members belonging to a workspace.
    * Joins safe User profile fields.
    */

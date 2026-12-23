@@ -1,13 +1,43 @@
+from collections.abc import Mapping
 from html import escape
 from typing import Literal
 
-from langchain_core.messages import AnyMessage, HumanMessage, SystemMessage
+from langchain_core.messages import (
+    AIMessage,
+    AnyMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from langchain_core.runnables import Runnable, RunnableConfig
 
-from app.graph.prompts import AGENT_PROMPT, OUT_OF_LOOKUPS, SKILL_CARDS, SYSTEM_PROMPT
+from app.graph.drafts import draft_call
+from app.graph.paper_references import reference_list
+from app.graph.prompts import (
+    AGENT_PROMPT,
+    BLOG_AGENT_PROMPT,
+    BLOG_PROMPT,
+    CUT_OFF,
+    EDIT_PROMPT,
+    INSERT_PROMPT,
+    NO_REFERENCES,
+    OUT_OF_LOOKUPS,
+    PAPER_AGENT_PROMPT,
+    PAPER_GUIDE_PROMPT,
+    PAPER_PROMPT,
+    PRD_AGENT_PROMPT,
+    PRD_PROMPT,
+    RESUME_AGENT_PROMPT,
+    RESUME_PROMPT,
+    ROADMAP_AGENT_PROMPT,
+    ROADMAP_PROMPT,
+    SKILL_CARDS,
+    SYSTEM_PROMPT,
+    SkillCard,
+)
 from app.graph.state import AgentState
 from app.express_api import ToolUnavailable
-from app.graph.text import headings, neutralise_tags
+from app.graph.text import headings, neutralise_tags, number_blocks
 from app.graph.tools import (
     ToolContext,
     clean_title,
@@ -18,17 +48,20 @@ from app.graph.tools import (
     tool_context,
     version_text,
 )
+from app.resilience import AnswerInterrupted
 from app.schemas import DocumentContext
 
 # Rounds of tool calls the agent may make before it must answer with what it has.
 MAX_TOOL_ROUNDS = 5
 
 
-def document_context(document: DocumentContext | None, max_chars: int) -> str:
+def document_context(
+    document: DocumentContext | None, max_chars: int, numbered: bool = False
+) -> str:
     if document is None:
         return ""
 
-    text = document.text
+    text = number_blocks(document.text, document.blocks) if numbered else document.text
     note = ""
     if len(text) > max_chars:
         text = text[:max_chars]
@@ -43,6 +76,16 @@ def document_context(document: DocumentContext | None, max_chars: int) -> str:
     parts = [
         f'<document title="{escape(document.title)}">\n{neutralise_tags(text)}\n</document>{note}'
     ]
+    if document.post:
+        details = (
+            f"Summary: {document.post.summary or '(none)'}\n"
+            f"Tags: {', '.join(document.post.tags) or '(none)'}"
+        )
+        parts.append(f"<post_details>\n{neutralise_tags(details)}\n</post_details>")
+    if document.paper:
+        sources = "\n".join(f"- {source}" for source in document.paper.sources) or "(none yet)"
+        details = f"Format: {document.paper.format}\nSources:\n{sources}"
+        parts.append(f"<paper_details>\n{neutralise_tags(details)}\n</paper_details>")
     if document.selection:
         parts.append(f"<selection>\n{neutralise_tags(document.selection)}\n</selection>")
     if document.before_cursor:
@@ -52,9 +95,60 @@ def document_context(document: DocumentContext | None, max_chars: int) -> str:
     return "\n\n".join(parts)
 
 
-def system_message(state: AgentState, extra: str = "") -> SystemMessage:
-    parts = [SYSTEM_PROMPT + extra]
-    context = document_context(state["document"], state["max_document_chars"])
+def roadmap_is_open(state: AgentState) -> bool:
+    document = state["document"]
+    return document is not None and document.type == "ROADMAP"
+
+
+def prd_is_open(state: AgentState) -> bool:
+    document = state["document"]
+    return document is not None and document.type == "PRD"
+
+
+def blog_is_open(state: AgentState) -> bool:
+    document = state["document"]
+    return document is not None and document.type == "BLOG_POST"
+
+
+def paper_is_open(state: AgentState) -> bool:
+    document = state["document"]
+    return document is not None and document.type == "RESEARCH_PAPER"
+
+
+def resume_is_open(state: AgentState) -> bool:
+    document = state["document"]
+    return document is not None and document.type == "RESUME"
+
+
+def can_insert(state: AgentState) -> bool:
+    """Whether an answer can go into the open document. Text has no place on a roadmap's board."""
+    document = state["document"]
+    return document is not None and document.can_edit and not roadmap_is_open(state)
+
+
+def can_propose_edits(state: AgentState) -> bool:
+    """Whether the open document has text the agent can propose changes to. A new blog post is
+    empty (a new PRD has its headings), and is drafted with proposals too. So is a paper or resume
+    whose ready-made headings were deleted."""
+    starts_empty = blog_is_open(state) or paper_is_open(state) or resume_is_open(state)
+    return can_insert(state) and (bool(state["document"].blocks) or starts_empty)
+
+
+def system_message(state: AgentState, extra: str = "", numbered: bool = False) -> SystemMessage:
+    document = state["document"]
+    about_type = ""
+    if roadmap_is_open(state):
+        about_type = ROADMAP_PROMPT
+    elif prd_is_open(state):
+        about_type = PRD_PROMPT
+    elif blog_is_open(state):
+        about_type = BLOG_PROMPT
+    elif paper_is_open(state):
+        about_type = PAPER_PROMPT
+    elif resume_is_open(state):
+        about_type = RESUME_PROMPT
+    parts = [SYSTEM_PROMPT + about_type + extra]
+    context = document_context(document, state["max_document_chars"], numbered)
     if context:
         parts.append(f"The user has this document open:\n\n{context}")
     if state["card_context"]:
@@ -62,21 +156,27 @@ def system_message(state: AgentState, extra: str = "") -> SystemMessage:
     return SystemMessage("\n\n".join(parts))
 
 
+def card_instruction(state: AgentState, card: SkillCard) -> HumanMessage:
+    """The card's prompt, with what the user wrote where it asks for that."""
+    asked = next(m for m in reversed(state["messages"]) if isinstance(m, HumanMessage))
+    request = neutralise_tags(asked.content)
+    return HumanMessage(card.prompt.format(request=request, tone=state["tone"] or ""))
+
+
 def skill_messages(state: AgentState) -> list[AnyMessage]:
     """The conversation so far, with the card's instruction in place of its short label."""
     card = SKILL_CARDS[state["card"]]
-    *history, last = state["messages"]
-    instruction = card.prompt.format(request=last.content, tone=state["tone"] or "")
-    return [system_message(state), *history, HumanMessage(instruction)]
+    return [system_message(state), *state["messages"][:-1], card_instruction(state, card)]
 
 
 def route_request(state: AgentState) -> Literal["skill", "fetch_context", "agent"]:
     """
     Cards with a fixed task take the skill path, loading workspace data first when they need it
-    (comments, versions); typed questions go to the agent, which looks things up itself.
+    (comments, versions); typed questions go to the agent, which looks things up itself. So do
+    the cards answered by calling a tool.
     """
     card = SKILL_CARDS.get(state["card"] or "")
-    if card is None:
+    if card is None or card.tool:
         return "agent"
     return "fetch_context" if card.context else "skill"
 
@@ -117,17 +217,96 @@ def make_skill_node(llm: Runnable):
     return skill
 
 
-def make_agent_node(llm_with_tools: Runnable, llm_without_tools: Runnable):
+def cut_off_tool_call(reply: AnyMessage) -> bool:
+    """
+    A tool call that is not whole. One that hit the output limit can still look valid (its JSON
+    is closed while parsing), with its last topics missing.
+    """
+    if getattr(reply, "invalid_tool_calls", None):
+        return True
+    return bool(getattr(reply, "tool_calls", None)) and (
+        reply.response_metadata.get("finish_reason") == "length"
+    )
+
+
+def with_draft_as_call(reply: AnyMessage) -> AnyMessage:
+    """A roadmap the model wrote as text, turned into the propose_roadmap call it should be."""
+    if getattr(reply, "tool_calls", None) or not isinstance(reply.content, str):
+        return reply
+    call = draft_call(reply.content, "draft_from_text")
+    return AIMessage("", id=reply.id, tool_calls=[call]) if call else reply
+
+
+def tool_card(state: AgentState) -> SkillCard | None:
+    """The card that was clicked, if it is answered by calling its tool."""
+    card = SKILL_CARDS.get(state["card"] or "")
+    return card if card and card.tool else None
+
+
+def since_last_question(messages: list[AnyMessage]) -> list[AnyMessage]:
+    """The tool calls made for the last question so far, and their results."""
+    last = max(index for index, message in enumerate(messages) if isinstance(message, HumanMessage))
+    return messages[last + 1 :]
+
+
+def agent_prompt(state: AgentState, can_edit: bool) -> str:
+    """What the agent needs to know for a typed question, by what is open."""
+    prompt = AGENT_PROMPT
+    if roadmap_is_open(state):
+        prompt += ROADMAP_AGENT_PROMPT
+    elif can_insert(state):
+        prompt += INSERT_PROMPT
+    if can_edit:
+        prompt += EDIT_PROMPT
+        if prd_is_open(state):
+            prompt += PRD_AGENT_PROMPT
+        elif blog_is_open(state):
+            prompt += BLOG_AGENT_PROMPT
+        elif paper_is_open(state):
+            prompt += PAPER_AGENT_PROMPT + PAPER_GUIDE_PROMPT
+        elif resume_is_open(state):
+            prompt += RESUME_AGENT_PROMPT
+    return prompt
+
+
+def make_agent_node(
+    llm_with_tools: Runnable,
+    llm_without_tools: Runnable,
+    card_llms: Mapping[str, Runnable] | None = None,
+):
     """
     The agent answers typed questions, looking things up with its tools as it needs. Once it has
-    used its rounds of lookups it gets the model without tools, so it has to answer.
+    used its rounds of lookups it gets the model without tools, so it has to answer. `card_llms`
+    has, by the name of the tool, the models of the cards that are answered with one tool: they
+    only know that tool, and answer sooner.
     """
 
     async def agent(state: AgentState, config: RunnableConfig) -> dict:
         out_of_lookups = state["tool_rounds"] >= MAX_TOOL_ROUNDS
-        llm = llm_without_tools if out_of_lookups else llm_with_tools
-        extra = AGENT_PROMPT + (OUT_OF_LOOKUPS if out_of_lookups else "")
-        reply = await llm.ainvoke([system_message(state, extra), *state["messages"]], config)
+        card = tool_card(state)
+        if card and card.tool == "read_references":
+            found = reference_list(state["document"])
+            if found is None:
+                return {"messages": [AIMessage(NO_REFERENCES)]}
+            state = {**state, "document": found[1]}
+        llm = (card_llms or {}).get(card.tool, llm_with_tools) if card else llm_with_tools
+        if out_of_lookups:
+            llm = llm_without_tools
+        numbered = can_propose_edits(state)
+        extra = card.guide if card else agent_prompt(state, numbered)
+        if out_of_lookups:
+            extra += OUT_OF_LOOKUPS
+        asked = state["messages"]
+        if card:
+            asked = [card_instruction(state, card), *since_last_question(asked)]
+        messages = [system_message(state, extra, numbered), *asked]
+        reply = await llm.ainvoke(messages, config)
+        if cut_off_tool_call(reply):
+            reply = await llm.ainvoke([*messages, HumanMessage(CUT_OFF)], config)
+            if cut_off_tool_call(reply):
+                raise AnswerInterrupted("The model's tool call was cut off twice")
+        if roadmap_is_open(state) and not out_of_lookups:
+            reply = with_draft_as_call(reply)
         used_tools = bool(getattr(reply, "tool_calls", None))
         return {"messages": [reply], "tool_rounds": state["tool_rounds"] + int(used_tools)}
 
@@ -142,6 +321,31 @@ def after_agent(state: AgentState) -> Literal["tools", "finalize"]:
     return "tools" if getattr(last, "tool_calls", None) else "finalize"
 
 
+def after_tools(state: AgentState) -> Literal["agent", "finalize"]:
+    """A proposal or a question is the answer: the user goes on from there (human in the loop).
+    Anything else goes back to the agent."""
+    shown = (
+        "propose_roadmap",
+        "propose_edits",
+        "propose_post_details",
+        "structure_paper",
+        "read_references",
+        "suggest_searches",
+        "ask_user",
+    )
+    return "finalize" if any(made_by(name, state["messages"]) for name in shown) else "agent"
+
+
+def made_by(tool: str, messages: list[AnyMessage]) -> dict | None:
+    """What a tool made for the last question, if anything (a refused call has no artifact)."""
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            return None
+        if isinstance(message, ToolMessage) and message.name == tool and message.artifact:
+            return message.artifact
+    return None
+
+
 def proposed_title(messages: list[AnyMessage]) -> str | None:
     """The title of the document the agent proposed while answering the last question, if any."""
     for message in reversed(messages):
@@ -154,9 +358,42 @@ def proposed_title(messages: list[AnyMessage]) -> str | None:
 
 
 def finalize(state: AgentState) -> dict:
-    """Chooses the buttons shown under the answer."""
-    document = state["document"]
-    can_edit = bool(document and document.can_edit)
+    """Chooses what is shown with the answer: a question, a proposal to accept, or buttons."""
+    nothing = {
+        "actions": [],
+        "proposed_title": None,
+        "proposed_roadmap": None,
+        "proposed_edits": None,
+        "proposed_details": None,
+        "proposed_structure": None,
+        "found_references": None,
+        "suggested_searches": None,
+        "questions": None,
+    }
+    # A question comes first: what was proposed beside it may depend on the answer.
+    questions = made_by("ask_user", state["messages"])
+    if questions:
+        return {**nothing, "questions": questions}
+    structure = made_by("structure_paper", state["messages"])
+    if structure:
+        return {**nothing, "proposed_structure": structure}
+    references = made_by("read_references", state["messages"])
+    if references:
+        return {**nothing, "found_references": references}
+    edits = made_by("propose_edits", state["messages"])
+    if edits:
+        return {**nothing, "proposed_edits": edits}
+    searches = made_by("suggest_searches", state["messages"])
+    if searches:
+        return {**nothing, "suggested_searches": searches}
+    details = made_by("propose_post_details", state["messages"])
+    if details:
+        return {**nothing, "proposed_details": details}
+    draft = made_by("propose_roadmap", state["messages"])
+    if draft:
+        return {**nothing, "actions": ["add_to_board"], "proposed_roadmap": draft}
+
+    can_edit = can_insert(state)
     card = SKILL_CARDS.get(state["card"]) if state["card"] else None
     title = None if card else proposed_title(state["messages"])
     action = card.action if card else ("create_document" if title else "insert")
@@ -168,4 +405,4 @@ def finalize(state: AgentState) -> dict:
         actions.append("insert")
     if action == "create_document":
         actions.append("create_document")
-    return {"actions": actions, "proposed_title": title}
+    return {**nothing, "actions": actions, "proposed_title": title}

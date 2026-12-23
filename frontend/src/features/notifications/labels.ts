@@ -44,6 +44,26 @@ export function describeNotification(notification: AppNotification): Notificatio
         summary: `${who} replied in “${notification.resources.documentTitle}”`,
         detail: notification.metadata.excerpt,
       }
+    case 'PRD_REVIEW_REQUESTED':
+      return {
+        summary: `${who} asked you to review “${notification.resources.documentTitle}”`,
+        detail: 'Read it, then approve it at the top of the PRD',
+      }
+    case 'PRD_APPROVED':
+      return {
+        summary: `${who} approved “${notification.resources.documentTitle}”`,
+        detail: 'You are its owner',
+      }
+    case 'BLOG_PUBLISH_REQUESTED':
+      return {
+        summary: `${who} asked you to publish “${notification.resources.documentTitle}”`,
+        detail: 'Read it, then publish it at the top of the post',
+      }
+    case 'BLOG_PUBLISHED':
+      return {
+        summary: `${who} published “${notification.resources.documentTitle}”`,
+        detail: 'Its public link is at the top of the post',
+      }
   }
 }
 

@@ -38,7 +38,7 @@ class WholeReplies(GenericFakeChatModel):
 
 def fake_graph(*replies, model=GenericFakeChatModel):
     llm = model(messages=iter([AIMessage(r) if isinstance(r, str) else r for r in replies]))
-    return build_graph(Models(cards=llm, agent=llm, agent_final=llm))
+    return build_graph(Models(cards=llm, agent=llm, agent_final=llm, card_tools={}))
 
 
 # Requests the fake Express backend received, as (path, query, authorization header).
@@ -123,7 +123,7 @@ def test_model_failure_becomes_an_error_event(client):
             raise RuntimeError("model down")
 
     broken = Broken(messages=iter([]))
-    app.dependency_overrides[get_graph] = lambda: build_graph(Models(broken, broken, broken))
+    app.dependency_overrides[get_graph] = lambda: build_graph(Models(broken, broken, broken, {}))
     parsed = events(client.post("/chat", json=SUMMARISE, headers=HEADERS))
 
     assert parsed == [("error", {"message": "The assistant is unavailable right now. Please try again."})]
@@ -149,7 +149,7 @@ def test_agent_looks_things_up_as_the_user_and_cites_its_source(client):
     assert express_calls == [
         (
             "/api/workspaces/ws-1/search",
-            {"q": "launch date", "limit": "8"},
+            {"q": "launch date", "limit": "8", "in": "all"},
             "Bearer user-access-token",
         )
     ]
@@ -175,6 +175,192 @@ def test_agent_proposes_a_new_document_without_creating_it(client):
     assert ("actions", {"actions": ["create_document"], "title": "Launch plan"}) in parsed
     # Nothing is written: the user creates the document with the button.
     assert express_calls == []
+
+
+def test_agent_drafts_a_roadmap_after_fixing_a_refused_one(client):
+    def draft(**args) -> AIMessage:
+        return AIMessage("", tool_calls=[{"name": "propose_roadmap", "args": args, "id": "call_1"}])
+
+    phases = [
+        {
+            "title": "Basics",
+            "topics": [
+                {
+                    "title": "Docker",
+                    "description": "Run it\nlocally.",
+                    "document_ids": ["made-up"],
+                    "subtopics": [{"title": "Images"}],
+                }
+            ],
+        }
+    ]
+    app.dependency_overrides[get_graph] = lambda: fake_graph(
+        draft(phases="everything"),  # not what the tool takes
+        draft(phases=phases, under_topic="Unknown"),
+        draft(phases=phases, note="For a beginner."),
+        model=WholeReplies,
+    )
+    document = {"id": "doc-1", "title": "DevOps", "type": "ROADMAP", "text": "", "canEdit": True}
+    parsed = events(client.post("/chat", json={**QUESTION, "document": document}, headers=HEADERS))
+
+    assert [data["text"] for name, data in parsed if name == "text"] == ["For a beginner."]
+    images = {"title": "Images", "description": "", "links": []}
+    docker = {"title": "Docker", "description": "Run it locally.", "links": [], "subtopics": [images]}
+    roadmap = {"underTopic": None, "phases": [{"title": "Basics", "topics": [docker]}]}
+    assert parsed[-2] == ("actions", {"actions": ["add_to_board"], "roadmap": roadmap})
+    assert parsed[-1][0] == "done"
+
+
+def test_a_roadmap_written_as_text_still_gets_its_outline_and_button(client):
+    written = (
+        "For a beginner.\n<proposed_roadmap>\n\n## Basics\n\n"
+        "- Docker | Run it locally.\n  - Images\n- Git\n</proposed_roadmap>"
+    )
+    app.dependency_overrides[get_graph] = lambda: fake_graph(written, model=WholeReplies)
+    document = {"id": "doc-1", "title": "DevOps", "type": "ROADMAP", "text": "", "canEdit": True}
+    parsed = events(client.post("/chat", json={**QUESTION, "document": document}, headers=HEADERS))
+
+    # The step makes the panel drop the text that was streamed before it.
+    step = parsed.index(("step", {"text": "Drafting the roadmap"}))
+    after = [data["text"] for name, data in parsed[step + 1 :] if name == "text"]
+    assert after == ["For a beginner."]
+    actions = parsed[-2][1]
+    assert actions["actions"] == ["add_to_board"]
+    docker, git = actions["roadmap"]["phases"][0]["topics"]
+    assert docker["description"] == "Run it locally."
+    assert [subtopic["title"] for subtopic in docker["subtopics"]] == ["Images"]
+    assert git["title"] == "Git"
+
+
+def test_agent_proposes_edits_and_leaves_the_rest_to_the_user(client):
+    edits = [{"action": "delete", "block": 2, "text": ""}]
+    propose = AIMessage(
+        "",
+        tool_calls=[
+            {"name": "propose_edits", "args": {"summary": "One duplicate.", "edits": edits}, "id": "c1"}
+        ],
+    )
+    # One reply only: a second model call would fail.
+    app.dependency_overrides[get_graph] = lambda: fake_graph(propose, model=WholeReplies)
+    document = {"id": "doc-1", "title": "PRD", "text": "Goals\n\nGoals", "blocks": [0, 2], "canEdit": True}
+    parsed = events(client.post("/chat", json={**QUESTION, "document": document}, headers=HEADERS))
+
+    assert parsed[:-1] == [
+        ("step", {"text": "Preparing the changes"}),
+        ("text", {"text": "One duplicate."}),
+        ("actions", {"actions": [], "edits": edits}),
+    ]
+    assert parsed[-1][0] == "done"
+
+
+def test_agent_suggests_titles_for_a_blog_post(client):
+    args = {"note": "Two angles.", "titles": ["Faster docs", "Write together"]}
+    propose = AIMessage("", tool_calls=[{"name": "propose_post_details", "args": args, "id": "c1"}])
+    app.dependency_overrides[get_graph] = lambda: fake_graph(propose, model=WholeReplies)
+    document = {
+        "id": "doc-1",
+        "title": "Post",
+        "type": "BLOG_POST",
+        "text": "",
+        "canEdit": True,
+        "post": {"summary": "", "tags": ["Launch"]},
+    }
+    parsed = events(client.post("/chat", json={**QUESTION, "document": document}, headers=HEADERS))
+
+    details = {"titles": ["Faster docs", "Write together"], "summary": "", "tags": []}
+    assert parsed[:-1] == [
+        ("step", {"text": "Writing suggestions for the post"}),
+        ("text", {"text": "Two angles."}),
+        ("actions", {"actions": [], "details": details}),
+    ]
+    assert parsed[-1][0] == "done"
+
+
+def test_agent_shows_the_structure_of_a_paper(client):
+    args = {"summary": "One section.", "parts": [{"block": 1, "kind": "heading"}, {"block": 2, "kind": "paragraph"}]}
+    propose = AIMessage("", tool_calls=[{"name": "structure_paper", "args": args, "id": "c1"}])
+    app.dependency_overrides[get_graph] = lambda: fake_graph(propose, model=WholeReplies)
+    document = {
+        "id": "doc-1",
+        "title": "Paper",
+        "type": "RESEARCH_PAPER",
+        "text": "1 Method\n\nWe did it.",
+        "blocks": [0, 2],
+        "canEdit": True,
+    }
+    body = {**QUESTION, "card": "structure_paper", "document": document}
+    parsed = events(client.post("/chat", json=body, headers=HEADERS))
+
+    assert parsed[:2] == [
+        ("step", {"text": "Working out the structure of the text"}),
+        ("text", {"text": "One section."}),
+    ]
+    assert parsed[2][1]["actions"] == []
+    structure = parsed[2][1]["structure"]
+    assert [part["kind"] for part in structure["parts"]] == ["heading", "paragraph"]
+    assert structure["authors"] == [] and structure["format"] is None
+    assert parsed[-1][0] == "done"
+
+
+def test_the_references_card_shows_what_it_read_or_says_what_is_missing(client):
+    entry = {"block": 1, "title": "Deep learning", "type": "ARTICLE", "year": "2015"}
+    call = {"name": "read_references", "args": {"references": [entry]}, "id": "c1"}
+    app.dependency_overrides[get_graph] = lambda: fake_graph(
+        AIMessage("", tool_calls=[call]), model=WholeReplies
+    )
+    document = {
+        "id": "doc-1",
+        "title": "Paper",
+        "type": "RESEARCH_PAPER",
+        "text": "Text [1].\n\n# References\n\n[1] Deep learning, 2015.",
+        "blocks": [0, 2, 4],
+        "canEdit": True,
+    }
+    body = {**QUESTION, "card": "find_references", "document": document}
+    parsed = events(client.post("/chat", json=body, headers=HEADERS))
+    assert ("text", {"text": "I found one reference. Check them, then add them to the paper's sources."}) in parsed
+    [reference] = parsed[-2][1]["references"]
+    # The number of the block in the paper, not in the list the model was shown.
+    assert (reference["number"], reference["blocks"]) == (1, [3])
+
+    # Without the heading no model is asked: this one would fail.
+    app.dependency_overrides[get_graph] = lambda: fake_graph()
+    body["document"] = {**document, "text": "Text [1].\n\nSources\n\n[1] Deep learning, 2015."}
+    parsed = events(client.post("/chat", json=body, headers=HEADERS))
+    assert parsed[0][0] == "text" and parsed[0][1]["text"].startswith("I found no list to read.")
+    assert [name for name, _ in parsed] == ["text", "actions", "done"]
+
+
+def test_agent_suggests_searches_for_the_user_to_run(client):
+    searches = [{"words": "sleep exam grades", "purpose": "Sleep helps in exams"}]
+    args = {"note": "One search.", "searches": searches}
+    suggest = AIMessage("", tool_calls=[{"name": "suggest_searches", "args": args, "id": "c1"}])
+    app.dependency_overrides[get_graph] = lambda: fake_graph(suggest, model=WholeReplies)
+    document = {"id": "doc-1", "title": "Paper", "type": "RESEARCH_PAPER", "text": "", "canEdit": True}
+    parsed = events(client.post("/chat", json={**QUESTION, "document": document}, headers=HEADERS))
+
+    assert parsed[:-1] == [
+        ("step", {"text": "Choosing words to search for"}),
+        ("text", {"text": "One search."}),
+        ("actions", {"actions": [], "searches": searches}),
+    ]
+
+
+def test_agent_can_ask_the_user_first(client):
+    question = {"question": "Which Goals section stays?", "options": ["First", "Second", "First", " "]}
+    ask = AIMessage("", tool_calls=[{"name": "ask_user", "args": {"questions": [question]}, "id": "c1"}])
+    app.dependency_overrides[get_graph] = lambda: fake_graph(ask, model=WholeReplies)
+    parsed = events(client.post("/chat", json=QUESTION, headers=HEADERS))
+
+    assert ("text", {"text": "Which Goals section stays?"}) in parsed
+    asked = [{"question": "Which Goals section stays?", "options": ["First", "Second"]}]
+    assert parsed[-2] == ("actions", {"actions": [], "questions": asked})
+
+
+def test_an_empty_answer_is_an_error(client):
+    app.dependency_overrides[get_graph] = lambda: fake_graph("<think>hm</think>")
+    parsed = events(client.post("/chat", json=QUESTION, headers=HEADERS))
+    assert parsed == [("error", {"message": "The assistant gave no answer. Please ask again."})]
 
 
 def test_card_answers_are_cached_unless_asked_again(client):

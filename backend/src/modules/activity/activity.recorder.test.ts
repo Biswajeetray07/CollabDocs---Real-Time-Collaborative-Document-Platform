@@ -5,6 +5,7 @@ import {
   type ActivitySink,
   type RecordActivityInput,
 } from "./activity.recorder.js";
+import { workspaceChanges } from "../workspace-events/workspace-changes.js";
 
 const WORKSPACE_ID = "00000000-0000-4000-8000-000000000020";
 const DOCUMENT_ID = "00000000-0000-4000-8000-000000000030";
@@ -67,6 +68,25 @@ describe("activityRecorder with a sink", () => {
     await expect(activityRecorder.record(INPUT)).resolves.toBeUndefined();
     await expect(activityRecorder.documentSnapshot(WORKSPACE_ID, DOCUMENT_ID)).resolves.toBeNull();
     await expect(activityRecorder.folderSnapshot(WORKSPACE_ID, FOLDER_ID)).resolves.toBeNull();
+  });
+
+  it("tells members' tabs after storing, with the feed only when storing worked", async () => {
+    const notifyActivity = vi.spyOn(workspaceChanges, "notifyActivity").mockImplementation(() => {});
+    const sink = makeSink();
+    unregister = registerActivitySink(sink as unknown as ActivitySink);
+
+    await activityRecorder.record(INPUT);
+    expect(notifyActivity).toHaveBeenLastCalledWith(WORKSPACE_ID, "DOCUMENT_CREATED", true);
+    // Stored first, so a tab reloading the feed on the signal sees the new event
+    expect(sink.record.mock.invocationCallOrder[0]).toBeLessThan(
+      notifyActivity.mock.invocationCallOrder[0],
+    );
+
+    sink.record.mockRejectedValueOnce(new Error("database down"));
+    await activityRecorder.record(INPUT);
+    expect(notifyActivity).toHaveBeenLastCalledWith(WORKSPACE_ID, "DOCUMENT_CREATED", false);
+
+    notifyActivity.mockRestore();
   });
 
   it("unregister removes only the sink it installed", async () => {

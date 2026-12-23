@@ -1,8 +1,10 @@
+import type { DocumentType } from "../../generated/prisma/client.js";
 import type { RecentDocumentRecord } from "./recent-document.repository.js";
 
 export interface RecentDocumentDTO {
   id: string;
   name: string;
+  type: DocumentType;
   workspaceId: string;
   workspaceName: string;
   folderId: string | null;
@@ -18,6 +20,7 @@ export function toRecentDocumentDTO(record: RecentDocumentRecord): RecentDocumen
   return {
     id: document.id,
     name: document.name,
+    type: document.type,
     workspaceId: document.workspaceId,
     workspaceName: document.workspace.name,
     folderId: document.folderId,

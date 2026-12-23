@@ -10,6 +10,7 @@ function row(overrides: Partial<DocumentSearchRow> = {}): DocumentSearchRow {
   return {
     id: "doc-1",
     name: "Roadmap",
+    type: "DOCUMENT",
     workspaceId: "ws-1",
     workspaceName: "Product",
     folderId: null,
@@ -70,7 +71,17 @@ describe("toDocumentSearchResultDTO", () => {
 
   it("exposes only the public fields", () => {
     expect(Object.keys(toDocumentSearchResultDTO(row())).sort()).toEqual(
-      ["folderId", "id", "matchedIn", "name", "snippet", "updatedAt", "workspaceId", "workspaceName"],
+      [
+        "folderId",
+        "id",
+        "matchedIn",
+        "name",
+        "snippet",
+        "type",
+        "updatedAt",
+        "workspaceId",
+        "workspaceName",
+      ],
     );
   });
 });

@@ -154,6 +154,14 @@ const routes: RouteObject[] = [
         ],
       },
 
+      // Published blog posts: for anyone, without an account
+      {
+        path: 'blog/:slug',
+        lazy: async () => ({
+          Component: (await import('@/features/blog/pages/public-post-page')).default,
+        }),
+      },
+
       // Signed-in app
       {
         Component: RequireAuth,

@@ -16,15 +16,37 @@ import { Spinner } from '@/components/ui/spinner'
 import { useToast } from '@/components/ui/toast-context'
 import { useOptionalDocumentActions } from '@/features/documents/document-actions-context'
 import { documentUrl } from '@/features/documents/paths'
-import { insertAnswer, replaceSelection, type EditResult } from '../editor-bridge'
+import type { DocumentType } from '@/features/documents/types'
+import {
+  addToBoard,
+  decideInDocument,
+  insertAnswer,
+  replaceSelection,
+  type EditResult,
+} from '../editor-bridge'
 import type { AssistantMessage, Rating } from '../types'
 import { CreateDocumentForm } from './create-document-form'
+import { EditsCard } from './edits-card'
 import { MarkdownView } from './markdown-view'
+import { PostDetailsCard } from './post-details-card'
+import { QuestionForm } from './question-form'
+import { ReferencesCard } from './references-card'
+import { RoadmapOutline } from './roadmap-outline'
+import { SourceSearchCard } from './source-search-card'
+import { StructureCard } from './structure-card'
 
 const editProblems: Record<Exclude<EditResult, 'done'>, [string, string]> = {
   closed: ['Open the document first', 'The answer goes into the document it was asked about.'],
   'read-only': ["You can't edit this document", 'Copy the answer instead.'],
   changed: ['The selected text has changed', 'Select it again and ask once more.'],
+  'topic-gone': ['That topic is no longer on the board', 'It was renamed or deleted. Ask again.'],
+}
+
+/** The accept button of a draft, for the types the assistant drafts in place. */
+const addLabels: Partial<Record<DocumentType, string>> = {
+  PRD: 'Add to PRD',
+  BLOG_POST: 'Add to post',
+  RESUME: 'Add to resume',
 }
 
 interface AssistantMessageViewProps {
@@ -34,6 +56,10 @@ interface AssistantMessageViewProps {
   isLast: boolean
   onRegenerate: () => void
   onRate: (rating: Rating) => void
+  /** Marks the answer's changes in the document. */
+  onShowEdits: () => EditResult
+  /** Sends the answer to the assistant's question. */
+  onAnswer: (text: string) => void
 }
 
 export function AssistantMessageView({
@@ -42,6 +68,8 @@ export function AssistantMessageView({
   isLast,
   onRegenerate,
   onRate,
+  onShowEdits,
+  onAnswer,
 }: AssistantMessageViewProps) {
   const toast = useToast()
   // Viewers of the workspace cannot create documents.
@@ -49,6 +77,8 @@ export function AssistantMessageView({
   const [creating, setCreating] = useState(false)
   // The document made from this answer: linked instead of offering to create another.
   const [created, setCreated] = useState<{ id: string; name: string } | null>(null)
+
+  const [added, setAdded] = useState(false)
 
   if (message.role === 'user') {
     return (
@@ -58,21 +88,30 @@ export function AssistantMessageView({
             {message.quote}
           </p>
         )}
-        <p className="max-w-[85%] rounded-card bg-sky-wash px-3 py-2 text-small whitespace-pre-wrap text-ink-strong">
+        {/* A pasted resume or job description scrolls in itself. */}
+        <p className="max-h-60 max-w-[85%] overflow-y-auto rounded-card bg-sky-wash px-3 py-2 text-small whitespace-pre-wrap text-ink-strong">
           {message.content}
         </p>
       </div>
     )
   }
 
-  const { content, steps, status, actions, documentId, replaceTarget } = message
+  const { content, steps, status, actions, documentId, replaceTarget, roadmap, edits } = message
   const finished = status === 'done' || status === 'stopped'
+  // Once you have gone on, an old question is only read.
+  const asking = finished && isLast ? message.questions : undefined
   // Still looking things up: the latest step is the one in progress.
   const lookingUp = status === 'streaming' && !content && steps.length > 0
 
   function report(result: EditResult, success: string) {
     if (result === 'done') toast.success(success)
     else toast.error(...editProblems[result])
+  }
+
+  function showEdits(): boolean {
+    const result = onShowEdits()
+    if (result !== 'done') toast.error(...editProblems[result])
+    return result === 'done'
   }
 
   return (
@@ -96,7 +135,9 @@ export function AssistantMessageView({
           </ul>
         )}
 
-        {content ? (
+        {asking ? (
+          <QuestionForm questions={asking} onAnswer={onAnswer} />
+        ) : content ? (
           <MarkdownView source={content} />
         ) : (
           status === 'streaming' &&
@@ -106,6 +147,52 @@ export function AssistantMessageView({
               Thinking…
             </p>
           )
+        )}
+
+        {roadmap && <RoadmapOutline roadmap={roadmap} />}
+
+        {edits && documentId && (
+          <EditsCard
+            edits={edits}
+            addLabel={message.documentType && addLabels[message.documentType]}
+            onShow={showEdits}
+            onDecide={(accept) => {
+              // Marked first, so all of this answer's changes (and only those) are decided.
+              if (showEdits()) decideInDocument(documentId, accept)
+            }}
+          />
+        )}
+
+        {message.details && documentId && (
+          <PostDetailsCard
+            workspaceId={workspaceId}
+            documentId={documentId}
+            details={message.details}
+          />
+        )}
+
+        {message.structure && documentId && (
+          <StructureCard
+            workspaceId={workspaceId}
+            documentId={documentId}
+            structure={message.structure}
+          />
+        )}
+
+        {message.references && documentId && (
+          <ReferencesCard
+            workspaceId={workspaceId}
+            documentId={documentId}
+            references={message.references}
+          />
+        )}
+
+        {message.searches && documentId && (
+          <SourceSearchCard
+            workspaceId={workspaceId}
+            documentId={documentId}
+            searches={message.searches}
+          />
         )}
 
         {status === 'stopped' && <p className="text-caption text-ink-faint">Stopped.</p>}
@@ -134,6 +221,20 @@ export function AssistantMessageView({
                 onClick={() => report(insertAnswer(documentId, content), 'Inserted into the document')}
               >
                 Insert
+              </Button>
+            )}
+            {finished && roadmap && actions.includes('add_to_board') && documentId && (
+              <Button
+                size="sm"
+                variant={added ? 'secondary' : 'primary'}
+                icon={<PlusIcon className="size-3.5" />}
+                onClick={() => {
+                  const result = addToBoard(documentId, roadmap)
+                  report(result, 'Added to the board')
+                  if (result === 'done') setAdded(true)
+                }}
+              >
+                {added ? 'Add again' : 'Add to board'}
               </Button>
             )}
             {created ? (

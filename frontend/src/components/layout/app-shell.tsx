@@ -44,7 +44,6 @@ import { DocumentTree } from '@/features/documents/components/document-tree'
 import { NotificationBell } from '@/features/notifications/components/notification-bell'
 import { ConnectionStatus } from '@/features/realtime/connection-status'
 import { SidebarSearch } from '@/features/search/components/sidebar-search'
-import type { SearchScope } from '@/features/search/types'
 import { WorkspaceSwitcher } from '@/features/workspaces/components/workspace-switcher'
 import { useNavWorkspaceId } from '@/features/workspaces/last-workspace'
 import { useWorkspaceIdInUrl } from '@/features/workspaces/queries'
@@ -208,7 +207,7 @@ function ShellFrame() {
    * (Ctrl/⌘+K focuses it; outside a workspace it opens the search of all workspaces instead).
    * All workspaces: the top bar's dialog (Ctrl/⌘+Shift+F).
    */
-  const [searchScope, setSearchScope] = useState<SearchScope | null>(null)
+  const [searchOpen, setSearchOpen] = useState(false)
   const [sidebarSearch, setSidebarSearch] = useState('')
   const [focusSidebarSearch, setFocusSidebarSearch] = useState(false)
   const navDocked = useMediaQuery(PANEL_DOCKS)
@@ -223,7 +222,7 @@ function ShellFrame() {
 
   function searchHere() {
     if (!navWorkspaceId) {
-      setSearchScope('all')
+      setSearchOpen(true)
       return
     }
     // The box has to be on screen: open the drawer, or widen the narrowed navigation.
@@ -232,7 +231,7 @@ function ShellFrame() {
     setFocusSidebarSearch(true)
   }
 
-  const searchEverywhere = useCallback(() => setSearchScope('all'), [])
+  const searchEverywhere = useCallback(() => setSearchOpen(true), [])
   const sidebarSearchFocused = useCallback(() => setFocusSidebarSearch(false), [])
 
   const [showShortcuts, setShowShortcuts] = useState(false)
@@ -435,14 +434,9 @@ function ShellFrame() {
             </div>
           )}
 
-          {searchScope && (
+          {searchOpen && (
             <Suspense fallback={null}>
-              <SearchDialog
-                workspaceId={workspaceId}
-                scope={searchScope}
-                onScopeChange={setSearchScope}
-                onClose={() => setSearchScope(null)}
-              />
+              <SearchDialog workspaceId={workspaceId} onClose={() => setSearchOpen(false)} />
             </Suspense>
           )}
 

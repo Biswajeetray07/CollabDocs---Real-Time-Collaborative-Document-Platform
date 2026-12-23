@@ -504,9 +504,19 @@ describe("error.middleware", () => {
     });
 
     it.each([
+      "Transaction API error: A query cannot be executed on an expired transaction. The timeout for this transaction was 10000 ms, however 10012 ms passed since the start of the transaction.",
+      "Transaction API error: A commit cannot be executed on an expired transaction. The timeout for this transaction was 5000 ms, however 15634 ms passed since the start of the transaction. Consider increasing the interactive transaction timeout or doing less work in the transaction.",
+    ])("maps an expired transaction (rolled back, safe to retry) to 503: %s", (message) => {
+      spyOnLogger();
+      const err = knownError("P2028", message);
+
+      expect(isDatabaseConnectionError(err)).toBe(true);
+      expectServiceUnavailable(handle(err));
+    });
+
+    it.each([
       "Transaction API error: Transaction already closed: A query cannot be executed on a committed transaction.",
       "Transaction API error: Transaction already closed: A commit cannot be executed on a transaction that was rolled back.",
-      "Transaction API error: A query cannot be executed on an expired transaction. The timeout for this transaction was 10000 ms, however 10012 ms passed since the start of the transaction.",
     ])("keeps other P2028 errors on the generic 500 path: %s", (message) => {
       spyOnLogger();
       const err = knownError("P2028", message);

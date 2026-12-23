@@ -1,12 +1,15 @@
+import { citesToHtml } from '@/features/paper/cites'
+import { ENTRY_FIELDS, ENTRY_NODE, parseEntryLine } from '@/features/resume/entries'
+
 /*
  * The small part of Markdown the assistant writes: headings, paragraphs, lists (incl. task
- * items), quotes, code blocks, rules, tables, and **bold**, *italic*, `code`, [links](url)
- * inside lines. Parsed once, then drawn in the panel (markdown-view.tsx) or turned into HTML for
- * the editor.
+ * items), quotes, code blocks, rules, tables, $$equations$$, and **bold**, *italic*, `code`,
+ * $formulas$, [links](url) inside lines. Parsed once, then drawn in the panel (markdown-view.tsx)
+ * or turned into HTML for the editor (where [@key] is a paper's citation).
  */
 
 export type Inline =
-  | { kind: 'text' | 'bold' | 'italic' | 'code'; text: string }
+  | { kind: 'text' | 'bold' | 'italic' | 'code' | 'math'; text: string }
   | { kind: 'link'; text: string; href: string }
 
 export type Block =
@@ -15,6 +18,7 @@ export type Block =
   | { type: 'list'; ordered: boolean; items: { checked: boolean | null; inlines: Inline[] }[] }
   | { type: 'quote'; inlines: Inline[] }
   | { type: 'code'; text: string }
+  | { type: 'math'; latex: string }
   | { type: 'rule' }
   | { type: 'table'; header: Inline[][]; rows: Inline[][][] }
 
@@ -22,13 +26,31 @@ const HEADING = /^(#{1,6})\s+(.*)$/
 const TABLE_ROW = /^\s*\|.*\|\s*$/
 const TABLE_DIVIDER = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/
 
+/** Split at each |, except an escaped one (\|), which is part of the text. */
 function tableCells(line: string): string[] {
-  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim())
+  return line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/(?<!\\)\|$/, '')
+    .split(/(?<!\\)\|/)
+    .map((cell) => cell.trim().replaceAll('\\|', '|'))
 }
 const BULLET = /^\s*[-*+]\s+(.*)$/
 const ORDERED = /^\s*\d+[.)]\s+(.*)$/
 const TASK = /^\[([ xX])\]\s+(.*)$/
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/
+
+/** The equation that starts at this line and the line it ends on; null if there is none. */
+function equationAt(lines: string[], first: number): { latex: string; last: number } | null {
+  if (!lines[first].trimStart().startsWith('$$')) return null
+  let text = ''
+  for (let last = first; last < lines.length; last += 1) {
+    text += `${lines[last].trim()}\n`
+    const [, latex] = /^\$\$([^$]+)\$\$\n$/.exec(text) ?? []
+    if (latex?.trim()) return { latex: latex.trim(), last }
+  }
+  return null
+}
 
 export function parseMarkdown(source: string): Block[] {
   const lines = source.replace(/\r\n?/g, '\n').split('\n')
@@ -53,6 +75,13 @@ export function parseMarkdown(source: string): Block[] {
     }
     if (!line.trim()) {
       flush()
+      continue
+    }
+    const equation = equationAt(lines, i)
+    if (equation) {
+      flush()
+      blocks.push({ type: 'math', latex: equation.latex })
+      i = equation.last
       continue
     }
     if (RULE.test(line)) {
@@ -125,7 +154,9 @@ export function parseMarkdown(source: string): Block[] {
   return blocks
 }
 
-const INLINE = /\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[([^\]]+)\]\(([^)\s]+)\)|\*[^*\s][^*]*\*|_[^_\s][^_]*_/g
+/** The last one is a formula. No space inside its dollar signs: "$5 and $10" are prices. */
+const INLINE =
+  /\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[([^\]]+)\]\(([^)\s]+)\)|\*[^*\s][^*]*\*|_[^_\s][^_]*_|(?<![\w$\\])\$(?=[^\s$])[^$\n]*[^\s$\\]\$(?![\w$])/g
 
 export function parseInline(text: string): Inline[] {
   const result: Inline[] = []
@@ -140,6 +171,8 @@ export function parseInline(text: string): Inline[] {
       result.push({ kind: 'bold', text: token.slice(2, -2) })
     } else if (token.startsWith('`')) {
       result.push({ kind: 'code', text: token.slice(1, -1) })
+    } else if (token.startsWith('$')) {
+      result.push({ kind: 'math', text: token.slice(1, -1) })
     } else if (label !== undefined && href !== undefined) {
       result.push(isSafeHref(href) ? { kind: 'link', text: label, href } : { kind: 'text', text: label })
     } else {
@@ -153,7 +186,8 @@ export function parseInline(text: string): Inline[] {
 
 /** Only web links and links inside the app; never javascript: and the like. */
 export function isSafeHref(href: string): boolean {
-  return /^https?:\/\//i.test(href) || (href.startsWith('/') && !href.startsWith('//'))
+  if (href.startsWith('/')) return !href.startsWith('//')
+  return /^https?:\/\//i.test(href) && URL.canParse(href)
 }
 
 function escapeHtml(text: string): string {
@@ -167,16 +201,21 @@ function escapeHtml(text: string): string {
 function inlineHtml(inlines: Inline[]): string {
   return inlines
     .map((inline) => {
-      const text = escapeHtml(inline.text)
+      if (inline.kind === 'code') return `<code>${escapeHtml(inline.text)}</code>`
+      if (inline.kind === 'math') {
+        // Only papers have formulas; other documents keep the text inside.
+        const latex = escapeHtml(inline.text)
+        return `<span data-math="${latex}">$${latex}$</span>`
+      }
+      const text = citesToHtml(escapeHtml(inline.text))
       switch (inline.kind) {
         case 'bold':
           return `<strong>${text}</strong>`
         case 'italic':
           return `<em>${text}</em>`
-        case 'code':
-          return `<code>${text}</code>`
         case 'link':
-          return `<a href="${escapeHtml(inline.href)}">${text}</a>`
+          // Links in a document are whole addresses, so they also work when copied elsewhere.
+          return `<a href="${escapeHtml(new URL(inline.href, window.location.origin).href)}">${text}</a>`
         default:
           return text
       }
@@ -184,11 +223,21 @@ function inlineHtml(inlines: Inline[]): string {
     .join('')
 }
 
+/** As features/editor/resume-entry.ts reads it; null if the line is an ordinary heading. */
+function entryHtml(inlines: Inline[]): string | null {
+  const entry = parseEntryLine(inlines.map(({ text }) => text).join(''))
+  if (!entry) return null
+  const fields = ENTRY_FIELDS.map((field) => `data-${field}="${escapeHtml(entry[field])}"`)
+  const title = `<div class="entry-title">${escapeHtml(entry.title)}</div>`
+  return `<div data-type="${ENTRY_NODE}" ${fields.join(' ')}>${title}</div>`
+}
+
 /**
  * HTML the editor can insert (it keeps only what its schema allows). A single paragraph comes
- * back as inline content, so replacing words inside a sentence does not split it.
+ * back as inline content, so replacing words inside a sentence does not split it. `entries`: for a
+ * resume, where "### Engineer | Acme | Pune | 2022 – 2024" is an entry and not a heading.
  */
-export function markdownToHtml(source: string): string {
+export function markdownToHtml(source: string, { entries = false } = {}): string {
   const blocks = parseMarkdown(source)
   const only = blocks.length === 1 ? blocks[0] : undefined
   if (only?.type === 'paragraph') return inlineHtml(only.inlines)
@@ -196,31 +245,30 @@ export function markdownToHtml(source: string): string {
   return blocks
     .map((block) => {
       switch (block.type) {
-        case 'heading':
-          return `<h${block.level}>${inlineHtml(block.inlines)}</h${block.level}>`
+        case 'heading': {
+          const entry = entries && block.level > 1 ? entryHtml(block.inlines) : null
+          return entry ?? `<h${block.level}>${inlineHtml(block.inlines)}</h${block.level}>`
+        }
         case 'paragraph':
           return `<p>${inlineHtml(block.inlines)}</p>`
         case 'quote':
           return `<blockquote><p>${inlineHtml(block.inlines)}</p></blockquote>`
         case 'code':
           return `<pre><code>${escapeHtml(block.text)}</code></pre>`
+        case 'math': {
+          const latex = escapeHtml(block.latex)
+          return `<div data-equation="${latex}">$$${latex}$$</div>`
+        }
         case 'rule':
           return '<hr>'
         case 'table': {
-          // The editor has no tables: each row becomes a list item, "**first cell**: Header: value; …".
-          const items = block.rows
-            .map((row) => {
-              const [first = [], ...rest] = row
-              const values = rest
-                .map((cell, index) => {
-                  const label = block.header[index + 1]
-                  return label ? `${inlineHtml(label)}: ${inlineHtml(cell)}` : inlineHtml(cell)
-                })
-                .join('; ')
-              return `<li><p><strong>${inlineHtml(first)}</strong>${values ? ` — ${values}` : ''}</p></li>`
-            })
-            .join('')
-          return `<ul>${items}</ul>`
+          const row = (tag: 'th' | 'td', cells: Inline[][]) =>
+            `<tr>${cells.map((cell) => `<${tag}><p>${inlineHtml(cell)}</p></${tag}>`).join('')}</tr>`
+          // Every row as wide as the header, whatever the model wrote.
+          const rows = block.rows.map((cells) =>
+            row('td', block.header.map((_, index) => cells[index] ?? [])),
+          )
+          return `<table><tbody>${row('th', block.header)}${rows.join('')}</tbody></table>`
         }
         case 'list': {
           if (block.items.some((item) => item.checked !== null)) {

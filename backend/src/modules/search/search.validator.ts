@@ -7,8 +7,9 @@ export const MAX_SEARCH_LIMIT = 50;
 
 /**
  * GET /api/search and GET /api/workspaces/:workspaceId/search.
- * `limit` applies to documents and to folders separately. Unrelated query parameters are
- * ignored, not rejected.
+ * `limit` applies to documents and to folders separately. `in`: "all" (default) matches names
+ * and document text; "name" matches names only (the search bars). Unrelated query parameters
+ * are ignored, not rejected.
  */
 export const searchQuerySchema = z.object({
   q: z
@@ -22,6 +23,7 @@ export const searchQuerySchema = z.object({
     .min(1, "Limit must be at least 1")
     .max(MAX_SEARCH_LIMIT, `Limit cannot exceed ${MAX_SEARCH_LIMIT}`)
     .default(DEFAULT_SEARCH_LIMIT),
+  in: z.enum(["all", "name"], { message: 'in must be "all" or "name"' }).default("all"),
 });
 
 export type SearchQueryInput = z.infer<typeof searchQuerySchema>;

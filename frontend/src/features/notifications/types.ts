@@ -72,6 +72,11 @@ export type AppNotification =
       DocumentNotificationResources,
       { threadId: string; commentId: string; excerpt: string }
     >
+  | NotificationBase<
+      'PRD_REVIEW_REQUESTED' | 'PRD_APPROVED' | 'BLOG_PUBLISH_REQUESTED' | 'BLOG_PUBLISHED',
+      DocumentNotificationResources,
+      Record<string, never>
+    >
 
 export type NotificationEventType = AppNotification['eventType']
 
@@ -82,6 +87,10 @@ export const NOTIFICATION_EVENT_TYPES: readonly NotificationEventType[] = [
   'WORKSPACE_ROLE_CHANGED',
   'WORKSPACE_INVITATION_RECEIVED',
   'COMMENT_REPLIED',
+  'PRD_REVIEW_REQUESTED',
+  'PRD_APPROVED',
+  'BLOG_PUBLISH_REQUESTED',
+  'BLOG_PUBLISHED',
 ]
 
 /** GET /notifications: newest first. */

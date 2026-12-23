@@ -26,6 +26,14 @@ export interface CollaborationHooks {
   documentContentReset(documentId: string): void;
   /** A comment on the document was created, edited or deleted: tell everyone who has it open. */
   commentChanged(documentId: string, event: CommentRealtimeEvent): void;
+  /** A PRD's owner, date, review request or approval changed: tell everyone who has it open. */
+  prdChanged(documentId: string): void;
+  /** A blog post's summary or tags changed: tell everyone who has it open. */
+  blogChanged(documentId: string): void;
+  /** A research paper's format, authors or keywords changed: tell everyone who has it open. */
+  paperChanged(documentId: string): void;
+  /** A resume's name, contact details or design changed: tell everyone who has it open. */
+  resumeChanged(documentId: string): void;
   /**
    * Writes the live session's unsaved edits now (before a version is created or restored).
    * Resolves when done; resolves immediately when there is no session. Never rejects.
@@ -82,6 +90,10 @@ export const collaborationHooks: CollaborationHooks = {
     dispatch("memberAccessChanged", workspaceId, userId),
   documentContentReset: (documentId) => dispatch("documentContentReset", documentId),
   commentChanged: (documentId, event) => dispatch("commentChanged", documentId, event),
+  prdChanged: (documentId) => dispatch("prdChanged", documentId),
+  blogChanged: (documentId) => dispatch("blogChanged", documentId),
+  paperChanged: (documentId) => dispatch("paperChanged", documentId),
+  resumeChanged: (documentId) => dispatch("resumeChanged", documentId),
   flushDocument: async (documentId) => {
     const current = target;
     if (!current) {

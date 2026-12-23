@@ -6,7 +6,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
 from langchain_core.outputs import ChatGenerationChunk
 
 from app.cache import AnswerCache
-from app.resilience import AnswerInterrupted, CircuitBreaker, resilient
+from app.resilience import AnswerInterrupted, CircuitBreaker, ModelUnavailable, resilient
 from app.run_log import RunRecord
 from app.schemas import ChatRequest
 
@@ -21,6 +21,15 @@ class FailsMidway(GenericFakeChatModel):
     async def _astream(self, *args, **kwargs):
         yield ChatGenerationChunk(message=AIMessageChunk(content="Half an"))
         raise RuntimeError("connection lost")
+
+
+class GoesSilent(GenericFakeChatModel):
+    """Stops while it is still reasoning; the client gives up waiting."""
+
+    async def _astream(self, *args, **kwargs):
+        reasoning = AIMessageChunk(content="", additional_kwargs={"reasoning_content": "Hm"})
+        yield ChatGenerationChunk(message=reasoning)
+        raise TimeoutError("nothing came")
 
 
 def backup_model(text: str = "Backup answer.") -> GenericFakeChatModel:
@@ -70,6 +79,21 @@ def test_breaker_skips_a_failing_model_for_a_while():
 
     now[0] = 31.0
     assert breaker.allows()
+
+
+def test_a_silent_model_is_skipped_at_once_when_there_is_a_fallback():
+    breaker = CircuitBreaker("main")
+    model = resilient(
+        GoesSilent(messages=iter([])), "main", breaker,
+        backup_model(), "backup", CircuitBreaker("backup"),
+    )
+    assert ask(model).content == "Backup answer."
+    assert not breaker.allows()
+
+    alone = CircuitBreaker("main")
+    with pytest.raises(ModelUnavailable):
+        ask(resilient(GoesSilent(messages=iter([])), "main", alone))
+    assert alone.allows()
 
 
 def test_cache_expires_and_keys_on_what_the_answer_depends_on():

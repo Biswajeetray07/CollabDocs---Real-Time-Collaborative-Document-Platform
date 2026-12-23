@@ -6,6 +6,7 @@ import {
   validateQuery,
 } from "../../middleware/validate.middleware.js";
 import { workspaceChatController } from "./workspace-chat.controller.js";
+import { sendMessageUserLimit } from "./workspace-chat.rate-limits.js";
 import {
   workspaceIdParamSchema,
   chatMessageParamsSchema,
@@ -35,8 +36,10 @@ router.get(
 );
 
 // 3. POST /api/workspaces/:workspaceId/chat/messages — Send a new chat message
+//    (per-user limit first: a flood is refused before any validation or database work)
 router.post(
   "/:workspaceId/chat/messages",
+  sendMessageUserLimit,
   validateParams(workspaceIdParamSchema),
   validate(sendMessageSchema),
   workspaceChatController.sendMessage,

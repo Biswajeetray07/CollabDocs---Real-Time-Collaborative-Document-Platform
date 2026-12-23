@@ -1,0 +1,169 @@
+/*
+ * How a resume looks on its pages, in each design. Font, text size, margins, `--resume-accent`,
+ * `--resume-line-height` and `--resume-gap` can be changed by people, so each page has them from
+ * designs.ts. Sizes are in em: 1em is the text size. The page itself is in features/paper/paper.css;
+ * the text on it is a `.doc-prose` (index.css), so selectors here name both to win over its rules.
+ */
+@layer components {
+  .resume-page {
+    --resume-rule: var(--resume-accent);
+    line-height: calc(1.25 * var(--resume-line-height));
+  }
+  .resume-page[data-design="MODERN"] {
+    --resume-grey: #5d5d5d;
+    --resume-rule: var(--resume-grey);
+    color: #333333;
+    line-height: calc(1.35 * var(--resume-line-height));
+  }
+
+  /* ── Name and contact details ──────────────────────────────────────────── */
+  .resume-header {
+    flex: none;
+    margin-bottom: calc(0.8em * var(--resume-gap));
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .resume-name {
+    font-size: 2.2em;
+    font-weight: 700;
+    line-height: 1.15;
+    color: var(--resume-accent);
+  }
+  /* A phone number or address goes to the next line as a whole. */
+  .resume-contacts > * {
+    display: inline-block;
+    max-width: 100%;
+  }
+  [data-design="CLASSIC"] .resume-name {
+    font-variant-caps: small-caps;
+  }
+  [data-design="CLASSIC"] .resume-contacts {
+    font-size: 0.91em;
+  }
+  [data-design="CLASSIC"] .resume-contacts a {
+    text-decoration: underline;
+  }
+  [data-design="MODERN"] .resume-name {
+    font-size: 3em;
+    font-weight: 300;
+    color: var(--resume-grey);
+  }
+  [data-design="MODERN"] .resume-name strong {
+    font-weight: 700;
+    color: #333333;
+  }
+  [data-design="MODERN"] .resume-headline {
+    font-variant-caps: small-caps;
+    color: var(--resume-accent);
+  }
+  [data-design="MODERN"] .resume-contacts {
+    font-size: 0.9em;
+    color: var(--resume-grey);
+  }
+  [data-design="COMPACT"] .resume-header {
+    margin-bottom: calc(0.6em * var(--resume-gap));
+    text-align: left;
+  }
+  [data-design="COMPACT"] .resume-name {
+    font-size: 1.8em;
+  }
+
+  /* ── Text ──────────────────────────────────────────────────────────────── */
+  .resume-page .doc-prose {
+    color: inherit;
+    font-size: inherit;
+    line-height: inherit;
+  }
+  .resume-page .doc-prose > * + * {
+    margin-top: calc(0.3em * var(--resume-gap));
+  }
+  .resume-page .doc-prose strong {
+    font-weight: 700;
+    color: inherit;
+  }
+  .resume-page .doc-prose :is(ul, ol) {
+    padding-left: 1.4em;
+  }
+  .resume-page .doc-prose li + li,
+  .resume-page .doc-prose li > * + * {
+    margin-top: calc(0.1em * var(--resume-gap));
+  }
+  .resume-page .doc-prose hr {
+    margin-block: calc(0.6em * var(--resume-gap));
+    border-top-color: var(--resume-rule);
+  }
+  .resume-page .doc-prose table {
+    font-size: inherit;
+    line-height: inherit;
+  }
+
+  /* ── Sections ──────────────────────────────────────────────────────────── */
+  .resume-page .doc-prose :is(h1, h2, h3) {
+    margin-block: calc(0.6em * var(--resume-gap)) calc(0.2em * var(--resume-gap));
+    font-family: inherit;
+    font-size: 1em;
+    font-weight: 700;
+    line-height: inherit;
+    letter-spacing: normal;
+    color: inherit;
+    text-wrap: wrap;
+  }
+  .resume-page .doc-prose h1 {
+    margin-block: calc(0.7em * var(--resume-gap)) calc(0.35em * var(--resume-gap));
+    border-bottom: 0.75pt solid var(--resume-rule);
+    color: var(--resume-accent);
+  }
+  .resume-page[data-design="CLASSIC"] .doc-prose h1 {
+    font-size: 1.15em;
+    font-weight: 400;
+    font-variant-caps: small-caps;
+  }
+  .resume-page[data-design="MODERN"] .doc-prose h1 {
+    font-size: 1.45em;
+    line-height: 1.25;
+  }
+  .resume-page[data-design="COMPACT"] .doc-prose h1 {
+    text-transform: uppercase;
+  }
+
+  /* ── Entries ───────────────────────────────────────────────────────────── */
+  .resume-page .doc-prose > .resume-entry {
+    margin-top: calc(0.45em * var(--resume-gap));
+    break-inside: avoid;
+  }
+  .resume-page .doc-prose > .resume-entry + :is(ul, ol, p) {
+    margin-top: calc(0.1em * var(--resume-gap));
+  }
+  /* On the same page as its first bullet */
+  .resume-entry:has(+ :is(ul, ol, p)) {
+    break-after: avoid;
+  }
+  .resume-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    column-gap: 1.5em;
+  }
+  .resume-row > :first-child {
+    min-width: 0;
+  }
+  .resume-row > :last-child {
+    flex: none;
+    max-width: 50%;
+    text-align: right;
+  }
+  .resume-title {
+    font-weight: 700;
+  }
+  [data-design="CLASSIC"] .resume-row + .resume-row {
+    font-size: 0.95em;
+    font-style: italic;
+  }
+  [data-design="MODERN"] .resume-row > :last-child {
+    font-style: italic;
+    color: var(--resume-accent);
+  }
+  [data-design="MODERN"] .resume-row + .resume-row > * {
+    color: var(--resume-grey);
+  }
+}

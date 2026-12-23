@@ -1,3 +1,4 @@
+import type { DocumentType } from '@/features/documents/types'
 import type { WorkspaceRole } from '@/features/workspaces/types'
 
 /** A permission set on one document for one member (backend DocumentRole). */
@@ -47,6 +48,7 @@ export interface SharedDocument {
   documentId: string
   workspaceId: string
   name: string
+  type: DocumentType
   /** Who created the document (not a permission). */
   owner: SharedUser
   /** Who shared it; null if that account was deleted. */

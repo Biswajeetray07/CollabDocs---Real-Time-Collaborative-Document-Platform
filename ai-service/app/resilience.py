@@ -1,8 +1,8 @@
 """
 Keeps the assistant answering when a model misbehaves:
 - a circuit breaker stops calling a model that keeps failing, for a short while;
-- the fallback model takes over only if the main one fails before writing anything the user can
-  see. A failure part-way through an answer is reported instead, so text is never duplicated.
+- the fallback model takes over only if the main one fails, or goes silent, before writing anything
+  the user can see. A failure part-way through an answer is reported instead, so text is never duplicated.
 """
 
 import logging
@@ -46,24 +46,34 @@ class CircuitBreaker:
     def succeeded(self) -> None:
         self._failures = 0
 
-    def failed(self) -> None:
+    def failed(self, at_once: bool = False) -> None:
+        """`at_once` skips the model after this one failure."""
         self._failures += 1
-        if self._failures >= self.threshold:
-            self._failures = 0
-            self._open_until = self._clock() + self.cooldown
+        if at_once or self._failures >= self.threshold:
             logger.warning(
-                "Model %s failed %d times in a row; skipping it for %ss",
+                "Model %s failed (%d in a row); skipping it for %ss",
                 self.name,
-                self.threshold,
+                self._failures,
                 self.cooldown,
             )
+            self._failures = 0
+            self._open_until = self._clock() + self.cooldown
 
 
-def guarded(model: Runnable, name: str, breaker: CircuitBreaker, *, fallback: bool = False) -> Runnable:
+def guarded(
+    model: Runnable,
+    name: str,
+    breaker: CircuitBreaker,
+    *,
+    fallback: bool = False,
+    skip_when_silent: bool = False,
+) -> Runnable:
     """
     Calls `model` (streaming, so the user still sees tokens as they come) behind `breaker`.
     Raises ModelUnavailable when it is safe to try another model, AnswerInterrupted when not.
-    Notes which model answered on the run record, if the request has one.
+    Notes which model answered on the run record, if the request has one. With `skip_when_silent`
+    one timeout is enough to skip the model for a while: an agent calls it several times for one
+    question, and would wait as long each time.
     """
 
     async def call(messages, config: RunnableConfig):
@@ -77,7 +87,7 @@ def guarded(model: Runnable, name: str, breaker: CircuitBreaker, *, fallback: bo
                 reply = chunk if reply is None else reply + chunk
                 shown = shown or bool(chunk.content)
         except Exception as error:
-            breaker.failed()
+            breaker.failed(at_once=skip_when_silent and isinstance(error, TimeoutError))
             if shown:
                 raise AnswerInterrupted(f"{name} stopped part-way through its answer") from error
             raise ModelUnavailable(f"{name} failed") from error
@@ -104,9 +114,9 @@ def resilient(
     backup_breaker: CircuitBreaker | None = None,
 ) -> Runnable:
     """The primary model, with the backup taking over only when that cannot duplicate text."""
-    main = guarded(primary, primary_name, primary_breaker)
     if backup is None or backup_breaker is None:
-        return main
+        return guarded(primary, primary_name, primary_breaker)
+    main = guarded(primary, primary_name, primary_breaker, skip_when_silent=True)
     return main.with_fallbacks(
         [guarded(backup, backup_name, backup_breaker, fallback=True)],
         exceptions_to_handle=(ModelUnavailable,),

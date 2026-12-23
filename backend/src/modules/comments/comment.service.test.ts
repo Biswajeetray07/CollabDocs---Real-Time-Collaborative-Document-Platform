@@ -62,14 +62,23 @@ const OTHER_USER_ID = "user-other";
 const COMMENT_ID = "comment-001";
 
 const NOW = new Date("2026-01-01T00:00:00Z");
+const AUTHOR = { id: AUTHOR_ID, name: "Comment Author", email: "author@example.com" };
 
 function makeCommentRecord(overrides?: Partial<any>) {
   return {
     id: COMMENT_ID,
     content: "Test comment content",
     authorId: AUTHOR_ID,
+    author: AUTHOR,
     targetType: CommentTargetType.DOCUMENT,
     targetId: DOCUMENT_ID,
+    anchor: null,
+    quote: null,
+    parentId: null,
+    resolvedAt: null,
+    resolvedById: null,
+    resolvedBy: null,
+    editedAt: null,
     createdAt: NOW,
     updatedAt: NOW,
     ...overrides,
@@ -82,6 +91,7 @@ function makeDocumentRecord(overrides?: Partial<any>) {
     workspaceId: WORKSPACE_ID,
     folderId: null,
     name: "Test Document",
+    type: "DOCUMENT" as const,
     createdById: AUTHOR_ID,
     createdAt: NOW,
     updatedAt: NOW,
@@ -190,8 +200,15 @@ describe("CommentService", () => {
         id: COMMENT_ID,
         content: "Fresh comment",
         authorId: AUTHOR_ID,
+        author: AUTHOR,
         targetType: "DOCUMENT",
         targetId: DOCUMENT_ID,
+        anchor: null,
+        quote: null,
+        parentId: null,
+        resolvedAt: null,
+        resolvedBy: null,
+        editedAt: null,
         createdAt: NOW,
         updatedAt: NOW,
       });
@@ -355,6 +372,8 @@ describe("CommentService", () => {
         cursor: null,
       });
       expect(result.items.map((c) => c.id)).toEqual(["c-2", "c-1"]);
+      // Each comment names its author, so clients need no member lookup
+      expect(result.items.map((c) => c.author)).toEqual([AUTHOR, AUTHOR]);
       expect(result.hasMore).toBe(false);
       expect(result.nextCursor).toBeNull();
     });
@@ -518,6 +537,7 @@ describe("CommentService", () => {
         "Updated text",
       );
       expect(result.content).toBe("Updated text");
+      expect(result.author).toEqual(AUTHOR);
     });
 
     it("throws NotFoundError when comment does not exist", async () => {

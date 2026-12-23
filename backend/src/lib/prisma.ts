@@ -30,10 +30,20 @@ pool.on("error", (err) => {
   );
 });
 
+/**
+ * Default limits for every interactive transaction ($transaction(async (tx) => ...)) that does
+ * not pass its own. Prisma's defaults (2 s to start, 5 s to finish) are too tight for Neon: a
+ * suspended compute can take several seconds to wake, and a transaction that runs out of time
+ * is rolled back and fails the request. maxWait matches the pool's connectionTimeoutMillis.
+ * A transaction that still expires is answered as a retryable 503 (see error.middleware).
+ */
+export const TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 15_000 } as const;
+
 export const prisma =
   globalForPrisma.prisma ??
   new PrismaClient({
     adapter: new PrismaPg(pool),
+    transactionOptions: TRANSACTION_OPTIONS,
     log:
       env.NODE_ENV === "development" ? ["query", "error", "warn"] : ["error"],
   });

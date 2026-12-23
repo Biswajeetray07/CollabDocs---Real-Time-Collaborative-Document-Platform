@@ -78,16 +78,17 @@ async function createDocument(
 
 // ─── HTTP helpers ────────────────────────────────────────────────────────────
 
-async function search(userId: string, path: string, q: string) {
-  const res = await fetch(`${baseUrl}${path}?q=${encodeURIComponent(q)}`, {
+async function search(userId: string, path: string, q: string, extra = "") {
+  const res = await fetch(`${baseUrl}${path}?q=${encodeURIComponent(q)}${extra}`, {
     headers: { Authorization: `Bearer ${signAccessToken({ userId })}` },
   });
   return { status: res.status, body: await res.json() };
 }
 
-const searchAll = (userId: string, q: string) => search(userId, "/api/search", q);
-const searchIn = (userId: string, workspaceId: string, q: string) =>
-  search(userId, `/api/workspaces/${workspaceId}/search`, q);
+const searchAll = (userId: string, q: string, extra = "") =>
+  search(userId, "/api/search", q, extra);
+const searchIn = (userId: string, workspaceId: string, q: string, extra = "") =>
+  search(userId, `/api/workspaces/${workspaceId}/search`, q, extra);
 
 // ─── Setup / teardown ────────────────────────────────────────────────────────
 
@@ -135,6 +136,41 @@ beforeAll(async () => {
     "Long read",
     proseMirror([{ text: `${"lorem ipsum ".repeat(20)}needle${" dolor sit".repeat(20)}` }]),
   );
+  docs.board = await createDocument(alphaId, searcherId, "Learning path", {
+    type: "doc",
+    content: [
+      {
+        type: "topic",
+        attrs: {
+          id: "t1",
+          title: "Kubernetes basics",
+          description: "Pods and deployments",
+          status: "IN_PROGRESS",
+          links: [],
+          x: 0,
+          y: 0,
+        },
+      },
+      { type: "connection", attrs: { id: "c1", source: "t1", target: "t2" } },
+      { type: "note", attrs: { id: "n1", text: "Ask Priya", color: "AMBER", x: 0, y: 0 } },
+      { type: "section" },
+    ],
+  });
+  docs.resume = await createDocument(alphaId, searcherId, "Asha", {
+    type: "doc",
+    content: [
+      {
+        type: "resumeEntry",
+        attrs: { organisation: "Zephyr Labs", place: "", dates: "2022 – 2024" },
+        content: [{ type: "text", text: "Backend engineer" }],
+      },
+    ],
+  });
+  // Name ranking fixtures (names only, no text)
+  docs.repair = await createDocument(alphaId, searcherId, "Repair notes");
+  docs.balloon = await createDocument(alphaId, searcherId, "Hot air balloon");
+  docs.airline = await createDocument(alphaId, searcherId, "Airline launch");
+  docs.air = await createDocument(alphaId, searcherId, "Air");
   docs.betaRoadmap = await createDocument(betaId, searcherId, "Roadmap Beta");
   docs.hiddenRoadmap = await createDocument(hiddenId, outsiderId, "Secret Roadmap");
 
@@ -175,6 +211,7 @@ describe("Search (real database)", () => {
 
     const beta = body.data.documents.find((d: any) => d.id === docs.betaRoadmap);
     expect(beta).toMatchObject({
+      type: "DOCUMENT",
       workspaceId: betaId,
       workspaceName: `${TEST_PREFIX}beta`,
       matchedIn: ["name"],
@@ -214,6 +251,27 @@ describe("Search (real database)", () => {
     expect(body.data.documents[0].snippet).toBe("Hello world, and welcome.");
   }, 30_000);
 
+  it("finds a resume by its companies as well as its text", async () => {
+    for (const q of ["zephyr", "backend engineer"]) {
+      const { body } = await searchAll(searcherId, q);
+      expect(body.data.documents.map((d: any) => d.id)).toEqual([docs.resume]);
+      // The company and the title are two words, not one.
+      expect(body.data.documents[0].snippet).toMatch(/Zephyr Labs .*\bBackend engineer/);
+    }
+  }, 60_000);
+
+  it("finds a roadmap by what is written on its board, not by its settings", async () => {
+    for (const q of ["kubernetes", "deployments", "ask priya"]) {
+      const { body } = await searchAll(searcherId, q);
+      expect(body.data.documents.map((d: any) => d.id)).toEqual([docs.board]);
+      expect(body.data.documents[0].snippet.toLowerCase()).toContain(q);
+    }
+    for (const q of ["IN_PROGRESS", "connection", "AMBER"]) {
+      const { body } = await searchAll(searcherId, q);
+      expect(body.data.documents).toEqual([]);
+    }
+  }, 60_000);
+
   it("never matches JSON structure (node types and keys)", async () => {
     for (const q of ["paragraph", "marks", "bold"]) {
       const { body } = await searchAll(searcherId, q);
@@ -227,6 +285,40 @@ describe("Search (real database)", () => {
 
     const underscore = await searchAll(searcherId, "e_");
     expect(underscore.body.data.documents).toEqual([]);
+  }, 30_000);
+
+  it("in=name matches names only (never document text)", async () => {
+    const { status, body } = await searchAll(searcherId, "roadmap", "&in=name");
+
+    expect(status).toBe(200);
+    const ids = body.data.documents.map((d: any) => d.id);
+    expect(ids.sort()).toEqual([docs.roadmapTitle, docs.betaRoadmap].sort());
+    expect(ids).not.toContain(docs.notes); // "roadmap" is only in its text
+    expect(body.data.documents[0]).toMatchObject({ matchedIn: ["name"], snippet: null });
+    expect(body.data.folders.map((f: any) => f.id)).toEqual([archiveFolderId]);
+
+    const textOnly = await searchAll(searcherId, "needle", "&in=name");
+    expect(textOnly.body.data.documents).toEqual([]);
+  }, 30_000);
+
+  it("in=name ranks exact, then starts-with, then word start, then anywhere", async () => {
+    const { body } = await searchIn(searcherId, alphaId, "AIR", "&in=name");
+
+    expect(body.data.documents.map((d: any) => d.name)).toEqual([
+      "Air",
+      "Airline launch",
+      "Hot air balloon",
+      "Repair notes",
+    ]);
+  }, 30_000);
+
+  it("in=name still treats % and _ literally", async () => {
+    // Unescaped, "e_" would match "Repair notes" ("e" + any character).
+    for (const q of ["0%", "e_"]) {
+      const { status, body } = await searchAll(searcherId, q, "&in=name");
+      expect(status).toBe(200);
+      expect(body.data.documents).toEqual([]);
+    }
   }, 30_000);
 
   it("cuts long text around the match and marks the cuts", async () => {

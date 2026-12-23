@@ -1,11 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { NotFoundError, ConflictError } from "../../errors/app.error.js";
+import { NotFoundError, ConflictError, ForbiddenError } from "../../errors/app.error.js";
 import { documentRepository } from "../documents/document.repository.js";
 import { documentAccessService } from "../document-access/document-access.service.js";
 import { documentContentRepository } from "../document-content/document-content.repository.js";
+import { prdRepository } from "../prd/prd.repository.js";
 import { documentVersionRepository } from "./document-version.repository.js";
-import { AUTO_VERSION_NAME, DocumentVersionService } from "./document-version.service.js";
+import {
+  AUTO_VERSION_NAME,
+  DocumentVersionService,
+  VERSION_LIMIT_MESSAGE,
+} from "./document-version.service.js";
 import {
   registerCollaborationHooks,
   type CollaborationHooks,
@@ -39,6 +44,13 @@ vi.mock("./document-version.repository.js", () => ({
     listVersions: vi.fn(),
     findByVersionNumber: vi.fn(),
     replaceAutoVersion: vi.fn(),
+    deleteVersion: vi.fn(),
+  },
+}));
+
+vi.mock("../prd/prd.repository.js", () => ({
+  prdRepository: {
+    findApprovedVersionNumber: vi.fn(async () => null),
   },
 }));
 
@@ -138,6 +150,22 @@ describe("DocumentVersionService — restore result mapping", () => {
       }),
     ).rejects.toThrow(/concurrent version creation collision/);
   });
+
+  it("maps LIMIT_REACHED to ConflictError with the version-limit message, and resets no session", async () => {
+    vi.mocked(documentVersionRepository.restoreVersion).mockResolvedValue({
+      status: "LIMIT_REACHED",
+    });
+    const { target, unregister } = withFlushHook();
+    try {
+      const promise = service.restoreVersion(DOCUMENT_ID, 1, ACTOR_ID, {});
+
+      await expect(promise).rejects.toBeInstanceOf(ConflictError);
+      await expect(promise).rejects.toThrow(VERSION_LIMIT_MESSAGE);
+      expect(target.documentContentReset).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+    }
+  });
 });
 
 describe("DocumentVersionService — missing current content", () => {
@@ -163,6 +191,7 @@ describe("DocumentVersionService — non-members cannot infer document existence
     ["listVersions", () => service.listVersions(DOCUMENT_ID, ACTOR_ID)],
     ["getVersionByNumber", () => service.getVersionByNumber(DOCUMENT_ID, 1, ACTOR_ID)],
     ["restoreVersion", () => service.restoreVersion(DOCUMENT_ID, 1, ACTOR_ID, { expectedRevision: 1 })],
+    ["deleteVersion", () => service.deleteVersion(DOCUMENT_ID, 1, ACTOR_ID)],
   ] as const)(
     "%s: a document not visible to the actor yields exactly 404 Document not found",
     async (_label, call) => {
@@ -179,8 +208,67 @@ describe("DocumentVersionService — non-members cannot infer document existence
       expect(documentVersionRepository.findByVersionNumber).not.toHaveBeenCalled();
       expect(documentVersionRepository.restoreVersion).not.toHaveBeenCalled();
       expect(documentVersionRepository.createVersion).not.toHaveBeenCalled();
+      expect(documentVersionRepository.deleteVersion).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("DocumentVersionService.deleteVersion — workspace owners and admins only", () => {
+  function accessWith(canManageAccess: boolean) {
+    vi.mocked(documentAccessService.resolveDocumentAccess).mockResolvedValue({
+      canRead: true,
+      canComment: true,
+      canEdit: true,
+      canManageAccess,
+      canShare: true,
+    } as never);
+  }
+
+  it("refuses an editor who is not an owner or admin with 403, deleting nothing", async () => {
+    accessWith(false);
+
+    const promise = service.deleteVersion(DOCUMENT_ID, 3, ACTOR_ID);
+
+    await expect(promise).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(promise).rejects.toThrow("Only workspace owners and admins can delete versions");
+    expect(documentVersionRepository.deleteVersion).not.toHaveBeenCalled();
+  });
+
+  it("deletes the version for an owner or admin and returns what was deleted", async () => {
+    accessWith(true);
+    const deleted = { versionNumber: 3, kind: "MANUAL" as const, name: "Final draft" };
+    vi.mocked(documentVersionRepository.deleteVersion).mockResolvedValue(deleted);
+
+    const result = await service.deleteVersion(DOCUMENT_ID, 3, ACTOR_ID);
+
+    expect(result).toEqual(deleted);
+    expect(documentVersionRepository.deleteVersion).toHaveBeenCalledWith(DOCUMENT_ID, 3);
+    expect(documentAccessService.resolveDocumentAccess).toHaveBeenCalledWith(
+      WORKSPACE_ID,
+      DOCUMENT_ID,
+      ACTOR_ID,
+    );
+  });
+
+  it("refuses the approved version of a PRD with 409, deleting nothing", async () => {
+    accessWith(true);
+    vi.mocked(prdRepository.findApprovedVersionNumber).mockResolvedValueOnce(3);
+
+    await expect(service.deleteVersion(DOCUMENT_ID, 3, ACTOR_ID)).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    expect(documentVersionRepository.deleteVersion).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 Version not found when there is no such version", async () => {
+    accessWith(true);
+    vi.mocked(documentVersionRepository.deleteVersion).mockResolvedValue(null);
+
+    const promise = service.deleteVersion(DOCUMENT_ID, 99, ACTOR_ID);
+
+    await expect(promise).rejects.toBeInstanceOf(NotFoundError);
+    await expect(promise).rejects.toThrow("Version not found");
+  });
 });
 
 // ─── Minimal history with real-time collaboration ────────────────────────────
@@ -212,6 +300,10 @@ function withFlushHook() {
     memberAccessChanged: vi.fn(),
     documentContentReset: vi.fn(),
     commentChanged: vi.fn(),
+    prdChanged: vi.fn(),
+    blogChanged: vi.fn(),
+    paperChanged: vi.fn(),
+    resumeChanged: vi.fn(),
     flushDocument: vi.fn<CollaborationHooks["flushDocument"]>(async (documentId) => {
       calls.push(`flush:${documentId}`);
     }),
@@ -284,6 +376,25 @@ describe("DocumentVersionService.createVersion — live documents", () => {
     expect(result.isDuplicate).toBe(true);
     expect(result.version).toMatchObject({ versionNumber: 2, kind: "MANUAL", name: null });
     expect(documentVersionRepository.createVersion).not.toHaveBeenCalled();
+  });
+
+  it("maps LIMIT_REACHED to ConflictError with the version-limit message", async () => {
+    vi.mocked(documentVersionRepository.createVersion).mockResolvedValue({ status: "LIMIT_REACHED" });
+
+    const promise = service.createVersion(DOCUMENT_ID, ACTOR_ID, { name: "One more" });
+
+    await expect(promise).rejects.toBeInstanceOf(ConflictError);
+    await expect(promise).rejects.toThrow(VERSION_LIMIT_MESSAGE);
+    expect(VERSION_LIMIT_MESSAGE).toContain("100 named versions");
+  });
+
+  it("maps NOT_FOUND (document deleted meanwhile) to 404 Document not found", async () => {
+    vi.mocked(documentVersionRepository.createVersion).mockResolvedValue({ status: "NOT_FOUND" });
+
+    const promise = service.createVersion(DOCUMENT_ID, ACTOR_ID, {});
+
+    await expect(promise).rejects.toBeInstanceOf(NotFoundError);
+    await expect(promise).rejects.toThrow("Document not found");
   });
 });
 

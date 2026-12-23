@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { DocumentService } from "./document.service.js";
+import { DocumentService, DOCUMENT_NAME_TAKEN_MESSAGE } from "./document.service.js";
 import { documentRepository } from "./document.repository.js";
 import { folderRepository } from "../folders/folder.repository.js";
 import { membershipRepository } from "../memberships/membership.repository.js";
@@ -8,7 +8,7 @@ import { documentAccessRepository } from "../document-access/document-access.rep
 import { workspaceRepository } from "../workspace/workspace.repository.js";
 import { prisma } from "../../lib/prisma.js";
 import { CommentTargetType, Prisma } from "../../generated/prisma/client.js";
-import { NotFoundError, ForbiddenError } from "../../errors/app.error.js";
+import { NotFoundError, ForbiddenError, ConflictError } from "../../errors/app.error.js";
 
 // ---------------------------------------------------------------------------
 // Mock all repository modules
@@ -17,6 +17,8 @@ vi.mock("./document.repository.js", () => ({
   documentRepository: {
     create: vi.fn(),
     findById: vi.fn(),
+    // Resolves undefined after resetAllMocks: "no other document has this name here"
+    findByNameInLocation: vi.fn(),
     findByWorkspace: vi.fn(),
     update: vi.fn(),
     moveDocument: vi.fn(),
@@ -117,6 +119,7 @@ function makeDocument(overrides?: {
     id: overrides?.id ?? DOCUMENT_ID,
     workspaceId: WORKSPACE_ID,
     name: overrides?.name ?? "Test Doc",
+    type: "DOCUMENT" as const,
     folderId: overrides?.folderId ?? null,
     createdById: ACTOR_USER_ID,
     createdAt: NOW,
@@ -347,6 +350,22 @@ describe("createDocument — folder validation", () => {
       mockTransactionClient,
     );
     expect(result.folderId).toBeNull();
+  });
+
+  it("creates a document of the requested type", async () => {
+    mockMemberRepo.findMembership.mockResolvedValue(makeMembership(ACTOR_USER_ID, "EDITOR"));
+    mockDocRepo.create.mockResolvedValue({ ...makeDocument(), type: "ROADMAP" });
+
+    const result = await service.createDocument(WORKSPACE_ID, ACTOR_USER_ID, {
+      name: "Launch",
+      type: "ROADMAP",
+    });
+
+    expect(mockDocRepo.create).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Launch", type: "ROADMAP" }),
+      mockTransactionClient,
+    );
+    expect(result.type).toBe("ROADMAP");
   });
 
   it("creates a document inside a valid folder", async () => {
@@ -879,6 +898,7 @@ describe("DTO mapping", () => {
       workspaceId: WORKSPACE_ID,
       folderId: null,
       name: "Test Doc",
+      type: "DOCUMENT",
       createdById: ACTOR_USER_ID,
       createdAt: NOW,
       updatedAt: NOW,
@@ -1147,6 +1167,155 @@ describe("Metadata operations use effective document access (AUTHZ-01)", () => {
 });
 
 // ===========================================================================
+// Unique document names per location (a folder, or the workspace root)
+// ===========================================================================
+describe("document names are unique per location", () => {
+  const OTHER_DOCUMENT_ID = "doc-other";
+
+  /** A P2002 as the unique name index raises it when a concurrent write wins the race. */
+  function uniqueViolation() {
+    return new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+      code: "P2002",
+      clientVersion: "7.10.0",
+    });
+  }
+
+  beforeEach(() => {
+    mockMemberRepo.findMembership.mockResolvedValue(makeMembership(ACTOR_USER_ID, "EDITOR"));
+  });
+
+  describe("createDocument", () => {
+    it("rejects a name another document already uses at the root with 409, creating nothing", async () => {
+      mockDocRepo.findByNameInLocation.mockResolvedValue(
+        makeDocument({ id: OTHER_DOCUMENT_ID, name: "Plan" }),
+      );
+
+      const attempt = service.createDocument(WORKSPACE_ID, ACTOR_USER_ID, { name: "plan" });
+
+      await expect(attempt).rejects.toThrow(ConflictError);
+      await expect(attempt).rejects.toThrow(DOCUMENT_NAME_TAKEN_MESSAGE);
+      expect(mockDocRepo.findByNameInLocation).toHaveBeenCalledWith(WORKSPACE_ID, null, "plan");
+      expect(mockDocRepo.create).not.toHaveBeenCalled();
+    });
+
+    it("checks the name inside the target folder", async () => {
+      mockFolderRepo.findById.mockResolvedValue(makeFolder());
+      mockDocRepo.findByNameInLocation.mockResolvedValue(
+        makeDocument({ id: OTHER_DOCUMENT_ID, name: "Plan", folderId: FOLDER_ID }),
+      );
+
+      await expect(
+        service.createDocument(WORKSPACE_ID, ACTOR_USER_ID, { name: "Plan", folderId: FOLDER_ID }),
+      ).rejects.toThrow(DOCUMENT_NAME_TAKEN_MESSAGE);
+      expect(mockDocRepo.findByNameInLocation).toHaveBeenCalledWith(
+        WORKSPACE_ID,
+        FOLDER_ID,
+        "Plan",
+      );
+      expect(mockDocRepo.create).not.toHaveBeenCalled();
+    });
+
+    it("maps a concurrent duplicate (P2002 from the unique index) to 409", async () => {
+      mockDocRepo.create.mockRejectedValue(uniqueViolation());
+
+      await expect(
+        service.createDocument(WORKSPACE_ID, ACTOR_USER_ID, { name: "Plan" }),
+      ).rejects.toThrow(DOCUMENT_NAME_TAKEN_MESSAGE);
+    });
+  });
+
+  describe("renameDocument", () => {
+    it("rejects a name another document in the same folder uses with 409, updating nothing", async () => {
+      mockDocRepo.findById.mockResolvedValue(makeDocument({ folderId: FOLDER_ID }));
+      mockDocRepo.findByNameInLocation.mockResolvedValue(
+        makeDocument({ id: OTHER_DOCUMENT_ID, name: "Plan", folderId: FOLDER_ID }),
+      );
+
+      const attempt = service.renameDocument(WORKSPACE_ID, ACTOR_USER_ID, DOCUMENT_ID, {
+        name: "PLAN",
+      });
+
+      await expect(attempt).rejects.toThrow(ConflictError);
+      await expect(attempt).rejects.toThrow(DOCUMENT_NAME_TAKEN_MESSAGE);
+      expect(mockDocRepo.findByNameInLocation).toHaveBeenCalledWith(
+        WORKSPACE_ID,
+        FOLDER_ID,
+        "PLAN",
+      );
+      expect(mockDocRepo.update).not.toHaveBeenCalled();
+    });
+
+    it("allows renaming a document to its own name in different case", async () => {
+      mockDocRepo.findById.mockResolvedValue(makeDocument({ name: "notes" }));
+      // The only match is the document itself
+      mockDocRepo.findByNameInLocation.mockResolvedValue(makeDocument({ name: "notes" }));
+      mockDocRepo.update.mockResolvedValue(makeDocument({ name: "Notes" }));
+
+      const result = await service.renameDocument(WORKSPACE_ID, ACTOR_USER_ID, DOCUMENT_ID, {
+        name: "Notes",
+      });
+
+      expect(result.name).toBe("Notes");
+      expect(mockDocRepo.update).toHaveBeenCalledWith(WORKSPACE_ID, DOCUMENT_ID, {
+        name: "Notes",
+      });
+    });
+
+    it("maps a concurrent duplicate (P2002 from the unique index) to 409", async () => {
+      mockDocRepo.update.mockRejectedValue(uniqueViolation());
+
+      await expect(
+        service.renameDocument(WORKSPACE_ID, ACTOR_USER_ID, DOCUMENT_ID, { name: "Plan" }),
+      ).rejects.toThrow(DOCUMENT_NAME_TAKEN_MESSAGE);
+    });
+  });
+
+  describe("moveDocument", () => {
+    it("rejects moving into a folder that already holds a document with this name, moving nothing", async () => {
+      mockFolderRepo.findById.mockResolvedValue(makeFolder());
+      mockDocRepo.findById.mockResolvedValue(makeDocument({ name: "Plan", folderId: null }));
+      mockDocRepo.findByNameInLocation.mockResolvedValue(
+        makeDocument({ id: OTHER_DOCUMENT_ID, name: "plan", folderId: FOLDER_ID }),
+      );
+
+      const attempt = service.moveDocument(WORKSPACE_ID, ACTOR_USER_ID, DOCUMENT_ID, {
+        folderId: FOLDER_ID,
+      });
+
+      await expect(attempt).rejects.toThrow(ConflictError);
+      await expect(attempt).rejects.toThrow(DOCUMENT_NAME_TAKEN_MESSAGE);
+      expect(mockDocRepo.findByNameInLocation).toHaveBeenCalledWith(
+        WORKSPACE_ID,
+        FOLDER_ID,
+        "Plan",
+      );
+      expect(mockDocRepo.moveDocument).not.toHaveBeenCalled();
+    });
+
+    it("rejects moving to the root when the root already holds a document with this name", async () => {
+      mockDocRepo.findById.mockResolvedValue(makeDocument({ name: "Plan", folderId: FOLDER_ID }));
+      mockDocRepo.findByNameInLocation.mockResolvedValue(
+        makeDocument({ id: OTHER_DOCUMENT_ID, name: "Plan", folderId: null }),
+      );
+
+      await expect(
+        service.moveDocument(WORKSPACE_ID, ACTOR_USER_ID, DOCUMENT_ID, { folderId: null }),
+      ).rejects.toThrow(DOCUMENT_NAME_TAKEN_MESSAGE);
+      expect(mockDocRepo.findByNameInLocation).toHaveBeenCalledWith(WORKSPACE_ID, null, "Plan");
+      expect(mockDocRepo.moveDocument).not.toHaveBeenCalled();
+    });
+
+    it("maps a concurrent duplicate (P2002 from the unique index) to 409", async () => {
+      mockDocRepo.moveDocument.mockRejectedValue(uniqueViolation());
+
+      await expect(
+        service.moveDocument(WORKSPACE_ID, ACTOR_USER_ID, DOCUMENT_ID, { folderId: null }),
+      ).rejects.toThrow(DOCUMENT_NAME_TAKEN_MESSAGE);
+    });
+  });
+});
+
+// ===========================================================================
 // Shared With Me Service Tests
 // ===========================================================================
 describe("DocumentService - getSharedWithMe", () => {
@@ -1170,6 +1339,7 @@ describe("DocumentService - getSharedWithMe", () => {
         workspaceId: WORKSPACE_ID,
         folderId: null,
         name: "Shared Strategy Document",
+        type: "DOCUMENT" as const,
         createdById: OWNER_USER_ID,
         createdAt: new Date("2026-09-01T10:00:00.000Z"),
         updatedAt: new Date("2026-10-15T12:00:00.000Z"),
@@ -1210,6 +1380,7 @@ describe("DocumentService - getSharedWithMe", () => {
           documentId: SHARED_DOC_ID,
           workspaceId: WORKSPACE_ID,
           name: "Shared Strategy Document",
+          type: "DOCUMENT",
           owner: {
             id: OWNER_USER_ID,
             name: "Alice Owner",

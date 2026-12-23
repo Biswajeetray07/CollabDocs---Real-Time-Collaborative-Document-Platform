@@ -35,7 +35,8 @@ model User {
   documentVersions        DocumentVersion[]
   notificationsReceived   Notification[]           @relation("NotificationRecipient")
   notificationsTriggered  Notification[]           @relation("NotificationActor")
-  comments                Comment[]
+  comments                Comment[]                @relation("CommentAuthor")
+  commentsResolved        Comment[]                @relation("CommentResolver")
   invitationsSent         WorkspaceInvitation[]    @relation("WorkspaceInvitationsSent")
   invitationsReceived     WorkspaceInvitation[]    @relation("WorkspaceInvitationsReceived")
   chatMessagesSent        WorkspaceChatMessage[]   @relation("ChatMessageSender")
@@ -43,6 +44,11 @@ model User {
   documentVisits          DocumentVisit[]
   activityEventsActed     ActivityEvent[]          @relation("ActivityActor")
   activityEventsAbout     ActivityEvent[]          @relation("ActivitySubject")
+  prdsOwned               PrdDetails[]             @relation("PrdOwner")
+  prdReviewsRequested     PrdDetails[]             @relation("PrdReviewRequester")
+  prdsApproved            PrdDetails[]             @relation("PrdApprover")
+  blogPublishRequests     BlogDetails[]            @relation("BlogPublishRequester")
+  postsPublished          PublishedPost[]          @relation("BlogPublisher")
 
   @@map("users")
 }
@@ -207,14 +213,25 @@ model Folder {
   @@map("folders")
 }
 
+/// What a document is: decides the screen it opens in. Set when it is created, never changed.
+enum DocumentType {
+  DOCUMENT
+  ROADMAP
+  PRD
+  RESEARCH_PAPER
+  RESUME
+  BLOG_POST
+}
+
 model Document {
-  id          String   @id @default(uuid())
+  id          String       @id @default(uuid())
   workspaceId String
   folderId    String?
   name        String
+  type        DocumentType @default(DOCUMENT)
   createdById String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
 
   workspace                Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   folder                   Folder?                @relation(fields: [folderId], references: [id], onDelete: Cascade)
@@ -226,11 +243,171 @@ model Document {
   referencedInChatMessages WorkspaceChatMessage[]
   visits                   DocumentVisit[]
   activityEvents           ActivityEvent[]
+  prdDetails               PrdDetails?
+  blogDetails              BlogDetails?
+  publishedPost            PublishedPost?
+  paperDetails             PaperDetails?
+  paperSources             PaperSource[]
+  resumeDetails            ResumeDetails?
 
   @@index([workspaceId])
   @@index([folderId])
   @@index([createdById])
   @@map("documents")
+}
+
+/// What a PRD has beside its text: who is responsible, the target date, and its approval. Kept
+/// here and not in the live document, which every editor can write. Created on the first change;
+/// a PRD without a row is a draft whose owner is its creator.
+model PrdDetails {
+  documentId            String    @id
+  /// Who is responsible for it. Gives no extra rights.
+  ownerId               String?
+  targetDate            DateTime? @db.Date
+  /// Set while someone waits for an owner or admin to approve it.
+  reviewRequestedAt     DateTime?
+  reviewRequestedById   String?
+  /// Set while it is approved, with the version saved then and the content revision it holds.
+  approvedAt            DateTime?
+  approvedById          String?
+  approvedVersionNumber Int?
+  approvedRevision      Int?
+  updatedAt             DateTime  @updatedAt
+
+  document          Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  owner             User?    @relation("PrdOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  reviewRequestedBy User?    @relation("PrdReviewRequester", fields: [reviewRequestedById], references: [id], onDelete: SetNull)
+  approvedBy        User?    @relation("PrdApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([ownerId])
+  @@index([reviewRequestedById])
+  @@index([approvedById])
+  @@map("prd_details")
+}
+
+/// What a blog post has beside its title and text. Created on the first change; a post without a
+/// row has no summary and no tags. Private to the workspace: readers get PublishedPost.
+model BlogDetails {
+  documentId           String    @id
+  /// Shown under the title.
+  summary              String    @default("")
+  tags                 String[]  @default([])
+  /// Its public address, /blog/<slug>. Set when it is first published and kept after that, so
+  /// links still work after a new title, or after unpublishing and publishing again.
+  slug                 String?   @unique
+  /// Set while an editor waits for an owner or admin to publish it.
+  publishRequestedAt   DateTime?
+  publishRequestedById String?
+  updatedAt            DateTime  @updatedAt
+
+  document           Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  publishRequestedBy User?    @relation("BlogPublishRequester", fields: [publishRequestedById], references: [id], onDelete: SetNull)
+
+  @@index([publishRequestedById])
+  @@map("blog_details")
+}
+
+/// The copy of a blog post that anyone can read without an account. It exists only while the post
+/// is published, and changes only when someone publishes again. Never put private data here.
+model PublishedPost {
+  documentId      String   @id
+  title           String
+  summary         String
+  tags            String[]
+  content         Json
+  /// The author's name when it was published.
+  author          String?
+  /// The document's content revision this copy was taken from.
+  contentRevision Int
+  publishedById   String?
+  publishedAt     DateTime @default(now())
+  /// When the copy was last replaced (set by the server code, not on every write).
+  updatedAt       DateTime @default(now())
+
+  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  publishedBy User?    @relation("BlogPublisher", fields: [publishedById], references: [id], onDelete: SetNull)
+
+  @@index([publishedById])
+  @@map("published_posts")
+}
+
+/// The rules a research paper follows: headings, citations, captions and layout.
+enum PaperFormat {
+  IEEE
+  ACM
+  LNCS
+  APA
+  MLA
+}
+
+/// What a research paper has beside its title and text. Created on the first change; a paper
+/// without a row is in the IEEE format, with no authors and no keywords.
+model PaperDetails {
+  documentId String      @id
+  format     PaperFormat @default(IEEE)
+  /// In the order they are printed: [{ name, affiliation, email }], checked by paper.validator.ts.
+  authors    Json        @default("[]")
+  keywords   String[]    @default([])
+  /// Printed on student papers (APA, MLA); empty when not given. The date as it is written.
+  instructor String      @default("")
+  course     String      @default("")
+  dueDate    String      @default("")
+  updatedAt  DateTime    @updatedAt
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@map("paper_details")
+}
+
+/// The sources a research paper can cite. The text refers to them by `id`, a readable key such as
+/// "lecun2015deep" that never changes and is unique within its paper.
+model PaperSource {
+  documentId String
+  id         String
+  /// Type, title, authors, year…, checked by paper.validator.ts.
+  data       Json
+  createdAt  DateTime @default(now())
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@id([documentId, id])
+  @@map("paper_sources")
+}
+
+/// How the pages of a resume look.
+enum ResumeDesign {
+  CLASSIC
+  MODERN
+  COMPACT
+}
+
+enum ResumePaperSize {
+  A4
+  LETTER
+}
+
+/// Whose resume it is and how to reach them, and how its pages look. Kept out of the text, so it is
+/// never sent to the AI service. Created on the first change; without a row everything is empty.
+model ResumeDetails {
+  documentId String          @id
+  fullName   String          @default("")
+  /// What they do, printed under the name.
+  headline   String          @default("")
+  email      String          @default("")
+  phone      String          @default("")
+  city       String          @default("")
+  /// Web addresses (LinkedIn, GitHub, a portfolio), in the order they are printed.
+  links      String[]        @default([])
+  design     ResumeDesign    @default(CLASSIC)
+  /// What differs from the design: { accent, font, size, spacing, margins }, each only when it was
+  /// chosen; checked by resume.validator.ts.
+  style      Json            @default("{}")
+  paperSize ResumePaperSize @default(A4)
+  updatedAt  DateTime        @updatedAt
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@map("resume_details")
 }
 
 /// Recent documents: when each user last opened each document (one row per pair, so it
@@ -266,6 +443,7 @@ enum ActivityEventType {
   MEMBER_ROLE_CHANGED
   OWNERSHIP_TRANSFERRED
   COMMENT_ADDED
+  VERSION_DELETED
 }
 
 /// Workspace activity feed. Recorded after each action commits (best-effort, see
@@ -380,6 +558,11 @@ enum NotificationEventType {
   DOCUMENT_ACCESS_OVERRIDE_REMOVED
   WORKSPACE_ROLE_CHANGED
   WORKSPACE_INVITATION_RECEIVED
+  COMMENT_REPLIED
+  PRD_REVIEW_REQUESTED
+  PRD_APPROVED
+  BLOG_PUBLISH_REQUESTED
+  BLOG_PUBLISHED
 }
 
 model Notification {
@@ -413,13 +596,32 @@ model Comment {
   authorId   String
   targetType CommentTargetType
   targetId   String
+  // Line or selection comments: where the conversation sits in the live document, as
+  // { start, end } Yjs relative positions (base64) that follow the text through everyone's
+  // edits. Opaque to the server. Null on general comments and on replies.
+  anchor     Json?
+  // The selected text when the conversation started; kept if that text is later deleted.
+  quote      String?
+  // Set on replies: the conversation's first comment (one level, no replies to replies).
+  // Deleting a conversation deletes its replies.
+  parentId   String?
+  // Set on a conversation's first comment while it is resolved.
+  resolvedAt   DateTime?
+  resolvedById String?
+  // When the text was last edited (updatedAt also moves on resolve/reopen).
+  editedAt   DateTime?
   createdAt  DateTime          @default(now())
   updatedAt  DateTime          @updatedAt
 
-  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  author     User      @relation("CommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  resolvedBy User?     @relation("CommentResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  parent     Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies    Comment[] @relation("CommentReplies")
 
   @@index([targetType, targetId, createdAt])
   @@index([authorId])
+  @@index([parentId, createdAt])
+  @@index([resolvedById])
   @@map("comments")
 }
 

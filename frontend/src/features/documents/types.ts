@@ -10,6 +10,15 @@ export interface Folder {
   updatedAt: string
 }
 
+/** What a document is (backend DocumentType): decides its screen. Set once, when it is created. */
+export type DocumentType =
+  | 'DOCUMENT'
+  | 'ROADMAP'
+  | 'PRD'
+  | 'RESEARCH_PAPER'
+  | 'RESUME'
+  | 'BLOG_POST'
+
 /**
  * GET /api/workspaces/:id/documents items. Content is not included: it travels over the live
  * connection (features/editor).
@@ -20,6 +29,7 @@ export interface DocumentItem {
   /** null at the workspace root. */
   folderId: string | null
   name: string
+  type: DocumentType
   createdById: string
   createdAt: string
   updatedAt: string
@@ -29,6 +39,7 @@ export interface DocumentItem {
 export interface RecentDocument {
   id: string
   name: string
+  type: DocumentType
   workspaceId: string
   workspaceName: string
   folderId: string | null

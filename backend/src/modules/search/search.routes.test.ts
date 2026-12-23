@@ -74,13 +74,21 @@ describe("GET /api/search", () => {
 
     expect(res.status).toBe(200);
     expect(body).toEqual({ success: true, data: EMPTY_RESULT });
-    expect(mockService.searchAll).toHaveBeenCalledWith(USER_ID, { q: "plan", limit: 5 });
+    expect(mockService.searchAll).toHaveBeenCalledWith(USER_ID, { q: "plan", limit: 5, in: "all" });
+  });
+
+  it("passes in=name through", async () => {
+    const res = await get("/api/search?q=plan&in=name", authHeader());
+
+    expect(res.status).toBe(200);
+    expect(mockService.searchAll).toHaveBeenCalledWith(USER_ID, { q: "plan", limit: 20, in: "name" });
   });
 
   it.each([
     ["a missing query", ""],
     ["a one-character query", "?q=a"],
     ["a limit above 50", "?q=plan&limit=51"],
+    ["an unknown in value", "?q=plan&in=content"],
   ])("rejects %s with 400 without searching", async (_label, query) => {
     const res = await get(`/api/search${query}`, authHeader());
     const body = await res.json();
@@ -106,6 +114,7 @@ describe("GET /api/workspaces/:workspaceId/search", () => {
     expect(mockService.searchWorkspace).toHaveBeenCalledWith(WORKSPACE_ID, USER_ID, {
       q: "plan",
       limit: 20,
+      in: "all",
     });
     expect(mockService.searchAll).not.toHaveBeenCalled();
   });

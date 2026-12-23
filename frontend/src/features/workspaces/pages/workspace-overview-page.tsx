@@ -3,9 +3,11 @@ import { Link } from 'react-router'
 import { FolderIcon, PlusIcon, SettingsIcon, SparkleIcon } from '@/components/icons'
 import { usePanels } from '@/components/layout/panels'
 import { buttonStyles } from '@/components/ui/button-styles'
+import { Menu } from '@/components/ui/menu'
 import { Spinner } from '@/components/ui/spinner'
 import { ActivityPreview } from '@/features/activity/components/activity-preview'
 import { FolderContents } from '@/features/documents/components/folder-contents'
+import { NewDocumentItems } from '@/features/documents/components/new-document-items'
 import { RecentDocuments } from '@/features/documents/components/recent-documents'
 import { useDocumentActions } from '@/features/documents/document-actions-context'
 import { MembersPreview } from '@/features/members/components/members-preview'
@@ -67,14 +69,28 @@ function QuickActions() {
     <div className="grid gap-2 sm:grid-cols-3">
       {actions.canEdit && (
         <>
-          <ActionTile
-            icon={actions.creatingDocument ? <Spinner className="size-4" /> : <PlusIcon className="size-4" />}
+          <Menu
             label="New document"
-            hint="Start writing"
-            tone="sky"
-            disabled={actions.creatingDocument}
-            onClick={() => actions.createDocument(null)}
-          />
+            align="start"
+            className="min-w-0"
+            triggerClassName={tileClass}
+            trigger={
+              <TileContent
+                icon={
+                  actions.creatingDocument ? (
+                    <Spinner className="size-4" />
+                  ) : (
+                    <PlusIcon className="size-4" />
+                  )
+                }
+                label="New document"
+                hint="Choose what to create"
+                tone="sky"
+              />
+            }
+          >
+            <NewDocumentItems folderId={null} />
+          </Menu>
           <ActionTile
             icon={<FolderIcon className="size-4" />}
             label="New folder"
@@ -95,23 +111,27 @@ function QuickActions() {
   )
 }
 
-interface ActionTileProps {
+const tileClass =
+  'flex w-full min-w-0 items-center gap-3 rounded-card bg-canvas p-3 text-left ring-1 ring-line-soft ring-inset transition-colors hover:bg-surface-soft hover:ring-line'
+
+interface TileContentProps {
   icon: ReactNode
   label: string
   hint: string
   tone: 'sky' | 'amber'
-  disabled?: boolean
-  onClick: () => void
 }
 
-function ActionTile({ icon, label, hint, tone, disabled = false, onClick }: ActionTileProps) {
+function ActionTile({ onClick, ...content }: TileContentProps & { onClick: () => void }) {
   return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      className="flex min-w-0 items-center gap-3 rounded-card bg-canvas p-3 text-left ring-1 ring-line-soft ring-inset transition-colors hover:bg-surface-soft hover:ring-line disabled:opacity-60"
-    >
+    <button type="button" onClick={onClick} className={tileClass}>
+      <TileContent {...content} />
+    </button>
+  )
+}
+
+function TileContent({ icon, label, hint, tone }: TileContentProps) {
+  return (
+    <>
       <span
         className={cn(
           'flex size-9 shrink-0 items-center justify-center rounded-field',
@@ -124,6 +144,6 @@ function ActionTile({ icon, label, hint, tone, disabled = false, onClick }: Acti
         <span className="truncate text-ui font-medium text-ink-strong">{label}</span>
         <span className="truncate text-caption text-ink-muted">{hint}</span>
       </span>
-    </button>
+    </>
   )
 }

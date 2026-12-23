@@ -2,8 +2,25 @@ import { describe, it, expect } from "vitest";
 import { searchQuerySchema } from "./search.validator.js";
 
 describe("searchQuerySchema", () => {
-  it("trims the query and defaults limit to 20", () => {
-    expect(searchQuerySchema.parse({ q: "  roadmap  " })).toEqual({ q: "roadmap", limit: 20 });
+  it("trims the query, defaults limit to 20 and searches names and text by default", () => {
+    expect(searchQuerySchema.parse({ q: "  roadmap  " })).toEqual({
+      q: "roadmap",
+      limit: 20,
+      in: "all",
+    });
+  });
+
+  it("accepts in=name (names only)", () => {
+    expect(searchQuerySchema.parse({ q: "plan", in: "name" }).in).toBe("name");
+  });
+
+  it("rejects an unknown in value", () => {
+    const result = searchQuerySchema.safeParse({ q: "plan", in: "content" });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({ path: ["in"], message: 'in must be "all" or "name"' }),
+    ]);
   });
 
   it.each([
@@ -18,7 +35,11 @@ describe("searchQuerySchema", () => {
   });
 
   it("ignores unrelated query parameters", () => {
-    expect(searchQuerySchema.parse({ q: "plan", limit: "5", _: "1" })).toEqual({ q: "plan", limit: 5 });
+    expect(searchQuerySchema.parse({ q: "plan", limit: "5", _: "1" })).toEqual({
+      q: "plan",
+      limit: 5,
+      in: "all",
+    });
   });
 
   it.each([

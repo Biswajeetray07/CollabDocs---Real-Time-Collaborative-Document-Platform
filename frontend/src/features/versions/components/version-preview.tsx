@@ -7,18 +7,21 @@ import { QueryError } from '@/components/ui/query-error'
 import { Spinner } from '@/components/ui/spinner'
 import { useToast } from '@/components/ui/toast-context'
 import { describeError } from '@/features/auth/form-errors'
+import type { DocumentType } from '@/features/documents/types'
 import { isApiError } from '@/lib/api/api-error'
 import { formatDateTime } from '@/lib/format'
 import { useDeleteVersion, useRestoreVersion } from '../hooks'
 import { versionAuthor, versionTitle } from '../labels'
 import { useVersion } from '../queries'
 
-/** The read-only renderer comes with the editor code, loaded only when needed. */
+/** The read-only renderers come with their screen's code, loaded only when needed. */
 const StaticDocument = lazy(() => import('@/features/editor/components/static-document'))
+const StaticRoadmap = lazy(() => import('@/features/roadmap/components/static-roadmap'))
 
 interface VersionPreviewProps {
   workspaceId: string
   documentId: string
+  type: DocumentType
   versionNumber: number
   /** Your permission allows editing (restoring). */
   canRestore: boolean
@@ -32,6 +35,7 @@ interface VersionPreviewProps {
 export function VersionPreview({
   workspaceId,
   documentId,
+  type,
   versionNumber,
   canRestore,
   canDelete,
@@ -118,11 +122,7 @@ export function VersionPreview({
       </div>
 
       {query.isPending ? (
-        <Paper>
-          <div className="flex min-h-[40svh] items-center justify-center text-ink-faint">
-            <Spinner className="size-5" label="Loading the version" />
-          </div>
-        </Paper>
+        <VersionLoading />
       ) : query.isError ? (
         isApiError(query.error) && query.error.status === 404 ? (
           <Notice tone="warning" title="This version isn't here">
@@ -137,17 +137,15 @@ export function VersionPreview({
           />
         )
       ) : (
-        <Paper>
-          <Suspense
-            fallback={
-              <div className="flex min-h-[40svh] items-center justify-center text-ink-faint">
-                <Spinner className="size-5" label="Loading the version" />
-              </div>
-            }
-          >
-            <StaticDocument key={versionNumber} content={query.data.content} />
-          </Suspense>
-        </Paper>
+        <Suspense fallback={<VersionLoading />}>
+          {type === 'ROADMAP' ? (
+            <StaticRoadmap key={versionNumber} content={query.data.content} />
+          ) : (
+            <Paper>
+              <StaticDocument key={versionNumber} content={query.data.content} />
+            </Paper>
+          )}
+        </Suspense>
       )}
 
       <ConfirmDialog
@@ -173,17 +171,34 @@ export function VersionPreview({
         onConfirm={confirmRestore}
         title={`Restore version ${versionNumber}?`}
         description={
-          <>
-            The document becomes this version for everyone editing it. Its current text is kept as
-            the automatic version, so you can go back to it. Comments stay, but those on the text
-            move to "Original text removed".
-          </>
+          type === 'ROADMAP' ? (
+            <>
+              The roadmap becomes this version for everyone editing it, progress included. The
+              current board is kept as the automatic version, so you can go back to it.
+            </>
+          ) : (
+            <>
+              The document becomes this version for everyone editing it. Its current text is kept as
+              the automatic version, so you can go back to it. Comments stay, but those on the text
+              move to "Original text removed".
+            </>
+          )
         }
         confirmLabel="Restore"
         pending={restore.isPending}
         error={restore.isError ? describeError(restore.error) : null}
       />
     </div>
+  )
+}
+
+function VersionLoading() {
+  return (
+    <Paper>
+      <div className="flex min-h-[40svh] items-center justify-center text-ink-faint">
+        <Spinner className="size-5" label="Loading the version" />
+      </div>
+    </Paper>
   )
 }
 

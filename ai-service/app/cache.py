@@ -31,9 +31,10 @@ class AnswerCache:
     @staticmethod
     def can_cache(request: ChatRequest) -> bool:
         """Cards whose answer depends only on the request. Cards that load comments or versions
-        are not cached: those can change while the document text stays the same."""
+        are not cached: those can change while the document text stays the same. Nor are answers
+        made with a tool, which are more than the text and buttons kept here."""
         card = SKILL_CARDS.get(request.card or "")
-        return card is not None and card.context is None
+        return card is not None and card.context is None and card.tool is None
 
     @staticmethod
     def key(request: ChatRequest) -> str:

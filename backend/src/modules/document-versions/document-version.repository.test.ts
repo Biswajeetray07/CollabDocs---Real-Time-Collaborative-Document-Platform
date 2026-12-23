@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DocumentVersionRepository } from "./document-version.repository.js";
+import { MAX_SAVED_VERSIONS_PER_DOCUMENT } from "./document-version.validator.js";
 import { prisma } from "../../lib/prisma.js";
 import { Prisma } from "../../generated/prisma/client.js";
 
@@ -30,6 +31,9 @@ vi.mock("../../lib/prisma.js", () => ({
       findFirst: vi.fn(),
       findMany: vi.fn(),
       create: vi.fn(),
+      count: vi.fn(),
+      deleteMany: vi.fn(),
+      delete: vi.fn(),
     },
     $transaction: vi.fn(),
   },
@@ -38,7 +42,27 @@ vi.mock("../../lib/prisma.js", () => ({
 const mockFindFirst = vi.mocked(prisma.documentVersion.findFirst) as unknown as ReturnType<typeof vi.fn>;
 const mockFindMany = vi.mocked(prisma.documentVersion.findMany) as unknown as ReturnType<typeof vi.fn>;
 const mockCreate = vi.mocked(prisma.documentVersion.create) as unknown as ReturnType<typeof vi.fn>;
+const mockCount = vi.mocked(prisma.documentVersion.count) as unknown as ReturnType<typeof vi.fn>;
+const mockDeleteMany = vi.mocked(prisma.documentVersion.deleteMany) as unknown as ReturnType<typeof vi.fn>;
 const mockTransaction = vi.mocked(prisma.$transaction) as unknown as ReturnType<typeof vi.fn>;
+
+/**
+ * createVersion runs in a transaction: every attempt gets a client whose document lock succeeds
+ * (unless `exists` is false) and whose version calls are the top-level mocks above, with `saved`
+ * versions already kept (below the cap by default).
+ */
+function passThroughTransaction(options: { saved?: number; exists?: boolean } = {}) {
+  mockCount.mockResolvedValue(options.saved ?? 0);
+  mockDeleteMany.mockResolvedValue({ count: 0 });
+  const tx = {
+    $queryRaw: vi
+      .fn()
+      .mockResolvedValue(options.exists === false ? [] : [{ id: DOCUMENT_ID }]),
+    documentVersion: prisma.documentVersion,
+  };
+  mockTransaction.mockImplementation(async (callback: (t: unknown) => unknown) => callback(tx));
+  return tx;
+}
 
 const VERSION_INDEX = "document_versions_documentId_versionNumber_key";
 const DOCUMENT_ID = "doc-1";
@@ -149,6 +173,22 @@ describe("DocumentVersionRepository.listVersions — bounded pagination (API-03A
 });
 
 describe("DocumentVersionRepository.createVersion — collision retry (DATA-01)", () => {
+  beforeEach(() => {
+    passThroughTransaction();
+  });
+
+  it("runs each attempt in its own transaction", async () => {
+    mockFindFirst.mockResolvedValueOnce({ versionNumber: 3 }).mockResolvedValueOnce({ versionNumber: 4 });
+    mockCreate
+      .mockRejectedValueOnce(adapterUniqueViolation({ index: VERSION_INDEX }))
+      .mockResolvedValueOnce(versionRecord(5));
+
+    await repository.createVersion(DOCUMENT_ID, { v: 5 }, ACTOR_ID);
+
+    expect(mockTransaction).toHaveBeenCalledTimes(2);
+    expect(mockTransaction).toHaveBeenCalledWith(expect.any(Function), { maxWait: 10000, timeout: 10000 });
+  });
+
   it("recognizes an adapter-shaped collision on the version index, re-reads the latest number and retries", async () => {
     mockFindFirst
       .mockResolvedValueOnce({ versionNumber: 3 }) // attempt 1: next = 4
@@ -281,6 +321,9 @@ describe("DocumentVersionRepository.restoreVersion — collision retry (DATA-01)
         findUnique: vi.fn().mockResolvedValue({ ...versionRecord(1), content: { restored: true } }),
         findFirst: vi.fn().mockResolvedValue({ versionNumber: 5 }),
         deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        // Version cap: below it unless a test says otherwise
+        count: vi.fn().mockResolvedValue(0),
+        findMany: vi.fn().mockResolvedValue([]),
         create,
       },
       documentContent: {
@@ -517,6 +560,52 @@ describe("DocumentVersionRepository.restoreVersion — collision retry (DATA-01)
       expect(create.mock.calls[0][0].data).toMatchObject({ versionNumber: 6, kind: "RESTORE" });
     });
   });
+
+  // ─── Version cap ──────────────────────────────────────────────────────────
+  describe("version cap", () => {
+    function runOnce(tx: ReturnType<typeof makeTx>) {
+      mockTransaction.mockImplementationOnce(async (callback: (t: unknown) => unknown) => callback(tx));
+    }
+
+    it("at the cap, removes the oldest unnamed version (never the one being restored) before the RESTORE insert", async () => {
+      const create = vi.fn().mockResolvedValue(versionRecord(6));
+      const tx = makeTx(create);
+      tx.documentVersion.count.mockResolvedValue(MAX_SAVED_VERSIONS_PER_DOCUMENT);
+      tx.documentVersion.findMany.mockResolvedValue([{ id: "version-2" }]);
+      runOnce(tx);
+
+      const result = await repository.restoreVersion(DOCUMENT_ID, 1, 7, ACTOR_ID);
+
+      expect(result.status).toBe("SUCCESS");
+      expect(tx.documentVersion.findMany.mock.calls[0][0]).toMatchObject({
+        where: { documentId: DOCUMENT_ID, versionNumber: { not: 1 } },
+        orderBy: { versionNumber: "asc" },
+        take: 1,
+      });
+      expect(tx.documentVersion.deleteMany).toHaveBeenCalledWith({
+        where: { id: { in: ["version-2"] } },
+      });
+      expect(tx.documentVersion.deleteMany.mock.invocationCallOrder[0]!).toBeLessThan(
+        create.mock.invocationCallOrder[0]!,
+      );
+    });
+
+    it("refuses with LIMIT_REACHED, writing nothing, when every kept version is named", async () => {
+      const create = vi.fn();
+      const tx = makeTx(create);
+      tx.documentVersion.count.mockResolvedValue(MAX_SAVED_VERSIONS_PER_DOCUMENT);
+      tx.documentVersion.findMany.mockResolvedValue([]);
+      runOnce(tx);
+
+      const result = await repository.restoreVersion(DOCUMENT_ID, 1, 7, ACTOR_ID);
+
+      expect(result).toEqual({ status: "LIMIT_REACHED" });
+      expect(tx.documentContent.updateManyAndReturn).not.toHaveBeenCalled();
+      expect(tx.document.update).not.toHaveBeenCalled();
+      expect(tx.documentVersion.deleteMany).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
+    });
+  });
 });
 
 function proseMirror(text: string) {
@@ -625,6 +714,10 @@ describe("DocumentVersionRepository.replaceAutoVersion — one automatic version
 });
 
 describe("DocumentVersionRepository.createVersion — kind and name", () => {
+  beforeEach(() => {
+    passThroughTransaction();
+  });
+
   it("defaults to an unnamed MANUAL version", async () => {
     mockFindFirst.mockResolvedValue(null);
     mockCreate.mockResolvedValue(versionRecord(1));
@@ -643,6 +736,16 @@ describe("DocumentVersionRepository.createVersion — kind and name", () => {
     expect(mockCreate.mock.calls[0][0].data).toMatchObject({ kind: "MANUAL", name: "Final draft" });
   });
 
+  it("returns NOT_FOUND, writing nothing, when the document is gone", async () => {
+    passThroughTransaction({ exists: false });
+
+    const result = await repository.createVersion(DOCUMENT_ID, { v: 1 }, ACTOR_ID);
+
+    expect(result).toEqual({ status: "NOT_FOUND" });
+    expect(mockCount).not.toHaveBeenCalled();
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
   it("can find the latest version ignoring the AUTO one", async () => {
     mockFindFirst.mockResolvedValue(null);
 
@@ -652,5 +755,133 @@ describe("DocumentVersionRepository.createVersion — kind and name", () => {
       documentId: DOCUMENT_ID,
       kind: { not: "AUTO" },
     });
+  });
+});
+
+describe("DocumentVersionRepository.deleteVersion", () => {
+  const mockDelete = vi.mocked(prisma.documentVersion.delete) as unknown as ReturnType<typeof vi.fn>;
+
+  it("deletes by (documentId, versionNumber) and returns the number, kind and name", async () => {
+    mockDelete.mockResolvedValue({ versionNumber: 3, kind: "MANUAL", name: "Final draft" });
+
+    const result = await repository.deleteVersion(DOCUMENT_ID, 3);
+
+    expect(result).toEqual({ versionNumber: 3, kind: "MANUAL", name: "Final draft" });
+    expect(mockDelete).toHaveBeenCalledWith({
+      where: { documentId_versionNumber: { documentId: DOCUMENT_ID, versionNumber: 3 } },
+      select: { versionNumber: true, kind: true, name: true },
+    });
+  });
+
+  it("returns null when the version does not exist (P2025)", async () => {
+    mockDelete.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError("No record was found for a delete.", {
+        code: "P2025",
+        clientVersion: "7.10.0",
+      }),
+    );
+
+    expect(await repository.deleteVersion(DOCUMENT_ID, 99)).toBeNull();
+  });
+
+  it("rethrows any other error", async () => {
+    const networkError = new Error("Connection terminated unexpectedly");
+    mockDelete.mockRejectedValue(networkError);
+
+    await expect(repository.deleteVersion(DOCUMENT_ID, 3)).rejects.toBe(networkError);
+  });
+});
+
+describe("DocumentVersionRepository.createVersion — version cap", () => {
+  const CAP = MAX_SAVED_VERSIONS_PER_DOCUMENT;
+
+  it("is 100 saved versions per document", () => {
+    expect(CAP).toBe(100);
+  });
+
+  it("locks the document before counting, and counts every version except the AUTO one", async () => {
+    const tx = passThroughTransaction({ saved: 3 });
+    mockFindFirst.mockResolvedValue({ versionNumber: 3 });
+    mockCreate.mockResolvedValue(versionRecord(4));
+
+    await repository.createVersion(DOCUMENT_ID, { v: 4 }, ACTOR_ID);
+
+    expect(mockCount).toHaveBeenCalledWith({
+      where: { documentId: DOCUMENT_ID, kind: { not: "AUTO" } },
+    });
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]!).toBeLessThan(
+      mockCount.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("below the cap, removes nothing", async () => {
+    passThroughTransaction({ saved: CAP - 1 });
+    mockFindFirst.mockResolvedValue({ versionNumber: CAP - 1 });
+    mockCreate.mockResolvedValue(versionRecord(CAP));
+
+    const result = await repository.createVersion(DOCUMENT_ID, { v: CAP }, ACTOR_ID);
+
+    expect(result.status).toBe("SUCCESS");
+    expect(mockFindMany).not.toHaveBeenCalled();
+    expect(mockDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it("at the cap, removes the oldest unnamed version, then inserts with the next number", async () => {
+    passThroughTransaction({ saved: CAP });
+    mockFindMany.mockResolvedValue([{ id: "version-1" }]);
+    mockFindFirst.mockResolvedValue({ versionNumber: 120 });
+    mockCreate.mockResolvedValue(versionRecord(121));
+
+    const result = await repository.createVersion(DOCUMENT_ID, { v: 121 }, ACTOR_ID);
+
+    expect(result.status).toBe("SUCCESS");
+    // Only versions nobody named: unnamed MANUAL, or RESTORE (named by the server)
+    expect(mockFindMany).toHaveBeenCalledWith({
+      where: {
+        documentId: DOCUMENT_ID,
+        OR: [{ kind: "MANUAL", name: null }, { kind: "RESTORE" }],
+      },
+      orderBy: { versionNumber: "asc" },
+      take: 1,
+      select: { id: true },
+    });
+    expect(mockDeleteMany).toHaveBeenCalledWith({ where: { id: { in: ["version-1"] } } });
+    expect(mockCreate.mock.calls[0][0].data.versionNumber).toBe(121);
+    // The next number is read before the delete, and the delete happens before the insert
+    expect(mockFindFirst.mock.invocationCallOrder[0]!).toBeLessThan(
+      mockDeleteMany.mock.invocationCallOrder[0]!,
+    );
+    expect(mockDeleteMany.mock.invocationCallOrder[0]!).toBeLessThan(
+      mockCreate.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("over the cap (after it was lowered), asks for enough versions to get back under it", async () => {
+    passThroughTransaction({ saved: CAP + 3 });
+    mockFindMany.mockResolvedValue([{ id: "version-1" }, { id: "version-2" }]);
+    mockFindFirst.mockResolvedValue({ versionNumber: 200 });
+    mockCreate.mockResolvedValue(versionRecord(201));
+
+    const result = await repository.createVersion(DOCUMENT_ID, { v: 201 }, ACTOR_ID);
+
+    expect(result.status).toBe("SUCCESS");
+    expect(mockFindMany.mock.calls[0][0].take).toBe(4);
+    // Fewer were removable: those found are removed, and the count still does not grow
+    expect(mockDeleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ["version-1", "version-2"] } },
+    });
+  });
+
+  it("refuses with LIMIT_REACHED, writing nothing, when every kept version is named", async () => {
+    passThroughTransaction({ saved: CAP });
+    mockFindMany.mockResolvedValue([]);
+
+    const result = await repository.createVersion(DOCUMENT_ID, { v: 1 }, ACTOR_ID, {
+      name: "Another named one",
+    });
+
+    expect(result).toEqual({ status: "LIMIT_REACHED" });
+    expect(mockDeleteMany).not.toHaveBeenCalled();
+    expect(mockCreate).not.toHaveBeenCalled();
   });
 });

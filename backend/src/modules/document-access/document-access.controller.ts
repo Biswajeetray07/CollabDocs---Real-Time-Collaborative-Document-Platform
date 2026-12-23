@@ -33,6 +33,33 @@ export class DocumentAccessController {
   };
 
   /**
+   * GET /api/workspaces/:workspaceId/documents/:documentId/access/me
+   * The authenticated user's own permission on the document and what it allows.
+   */
+  getMyAccess = async (
+    req: Request<{ workspaceId: string; documentId: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      if (!req.user) {
+        throw new UnauthorizedError("User is not authenticated");
+      }
+
+      const { workspaceId, documentId } = req.params;
+      const access = await documentAccessService.getMyDocumentAccess(
+        workspaceId,
+        documentId,
+        req.user.id,
+      );
+
+      sendSuccess(res, access, 200);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
    * PATCH /api/workspaces/:workspaceId/documents/:documentId/access/:userId
    * Idempotently sets or updates a user's document-level access override.
    * API-07: 201 when a new override was created; 200 when an existing override was updated

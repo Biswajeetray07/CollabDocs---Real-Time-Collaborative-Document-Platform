@@ -13,6 +13,10 @@ function makeTarget() {
     memberAccessChanged: vi.fn<CollaborationHooks["memberAccessChanged"]>(),
     documentContentReset: vi.fn<CollaborationHooks["documentContentReset"]>(),
     commentChanged: vi.fn<CollaborationHooks["commentChanged"]>(),
+    prdChanged: vi.fn<CollaborationHooks["prdChanged"]>(),
+    blogChanged: vi.fn<CollaborationHooks["blogChanged"]>(),
+    paperChanged: vi.fn<CollaborationHooks["paperChanged"]>(),
+    resumeChanged: vi.fn<CollaborationHooks["resumeChanged"]>(),
     flushDocument: vi.fn<CollaborationHooks["flushDocument"]>(async () => {}),
   };
 }
@@ -26,6 +30,10 @@ describe("collaborationHooks", () => {
       collaborationHooks.memberAccessChanged("w1", "u1");
       collaborationHooks.documentContentReset("d1");
       collaborationHooks.commentChanged("d1", { type: "deleted", commentId: "c1" });
+      collaborationHooks.prdChanged("d1");
+      collaborationHooks.blogChanged("d1");
+      collaborationHooks.paperChanged("d1");
+      collaborationHooks.resumeChanged("d1");
     }).not.toThrow();
   });
 
@@ -61,6 +69,18 @@ describe("collaborationHooks", () => {
       commentChanged(documentId: string, event: { type: string }) {
         this.calls.push(`comment:${documentId}:${event.type}`);
       }
+      prdChanged(documentId: string) {
+        this.calls.push(`prd:${documentId}`);
+      }
+      blogChanged(documentId: string) {
+        this.calls.push(`blog:${documentId}`);
+      }
+      paperChanged(documentId: string) {
+        this.calls.push(`paper:${documentId}`);
+      }
+      resumeChanged(documentId: string) {
+        this.calls.push(`resume:${documentId}`);
+      }
       async flushDocument(documentId: string) {
         this.calls.push(`flush:${documentId}`);
       }
@@ -74,6 +94,10 @@ describe("collaborationHooks", () => {
     collaborationHooks.memberAccessChanged("w1", "u2");
     collaborationHooks.documentContentReset("d3");
     collaborationHooks.commentChanged("d4", { type: "created", comment: { id: "c1" } });
+    collaborationHooks.prdChanged("d6");
+    collaborationHooks.blogChanged("d7");
+    collaborationHooks.paperChanged("d8");
+    collaborationHooks.resumeChanged("d9");
     await collaborationHooks.flushDocument("d5");
     unregister();
 
@@ -84,6 +108,10 @@ describe("collaborationHooks", () => {
       "access:w1:u2",
       "reset:d3",
       "comment:d4:created",
+      "prd:d6",
+      "blog:d7",
+      "paper:d8",
+      "resume:d9",
       "flush:d5",
     ]);
   });

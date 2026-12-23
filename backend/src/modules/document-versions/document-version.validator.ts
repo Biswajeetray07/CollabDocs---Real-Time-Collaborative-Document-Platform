@@ -10,6 +10,13 @@ const MAX_SAFE_INTEGER = 2_147_483_647;
 export const MAX_VERSION_NAME_LENGTH = 100;
 
 /**
+ * Most saved versions (MANUAL and RESTORE) one document keeps; the single AUTO version is not
+ * counted. Over it, the oldest versions nobody named are removed; versions a person named never
+ * are (see DocumentVersionRepository.findVersionsToPrune). Change this one value to change the policy.
+ */
+export const MAX_SAVED_VERSIONS_PER_DOCUMENT = 100;
+
+/**
  * Optional OCC boundary. Live (real-time) documents change revision every few seconds, so
  * clients editing live omit it; a client that read the content over REST may still send it.
  */

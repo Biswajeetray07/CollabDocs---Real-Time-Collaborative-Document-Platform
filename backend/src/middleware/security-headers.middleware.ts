@@ -7,8 +7,8 @@ import type { Request, Response, NextFunction } from "express";
  * - nosniff: browsers must not reinterpret a JSON response as script or HTML.
  * - DENY / frame-ancestors 'none': API responses are never framed.
  * - default-src 'none': a JSON response never needs to load anything; this neutralizes a
- *   response that a browser is somehow made to render as a document. The frontend's own CSP
- *   belongs to wherever the frontend is served, not here.
+ *   response that a browser is somehow made to render as a document. The frontend's pages
+ *   replace it with their own policy (PAGE_CSP in lib/frontend.ts).
  * - no-referrer: no URL is leaked when anything is navigated to from an API response.
  *
  * HSTS is deliberately not set here: TLS termination and the production domain are not

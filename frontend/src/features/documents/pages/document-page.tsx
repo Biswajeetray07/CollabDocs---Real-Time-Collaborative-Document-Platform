@@ -10,17 +10,20 @@ import { CommentsPanel } from '@/features/comments/components/comments-panel'
 import { CommentUiStore } from '@/features/comments/editor/comment-ui-store'
 import { useLiveComments } from '@/features/comments/live-comments'
 import { useOpenThreads } from '@/features/comments/queries'
+import { PrdStrip } from '@/features/prd/components/prd-strip'
 import { ShareDialog } from '@/features/sharing/components/share-dialog'
 import { useMyDocumentAccess } from '@/features/sharing/queries'
 import { VersionPreview } from '@/features/versions/components/version-preview'
 import { VersionsPanel } from '@/features/versions/components/versions-panel'
 import { useCurrentWorkspace } from '@/features/workspaces/queries'
 import { isApiError } from '@/lib/api/api-error'
+import { cn } from '@/lib/cn'
 import { useDocumentTitle } from '@/lib/document-title'
 import { formatDate } from '@/lib/format'
 import { DocumentTitle } from '../components/document-title'
 import { ItemMenu } from '../components/item-menu'
 import { useDocumentActions } from '../document-actions-context'
+import { documentTypes } from '../document-types'
 import {
   asDocumentPanel,
   asVersionNumber,
@@ -30,9 +33,11 @@ import {
 } from '../panels'
 import type { NewDocumentState } from '../paths'
 import { useDocument } from '../queries'
+import type { DocumentType } from '../types'
 
-/** The editor is the heaviest code in the app: downloaded only when a document opens. */
+/** The heaviest code in the app: each screen is downloaded only when one of its type opens. */
 const DocumentEditor = lazy(() => import('@/features/editor/components/document-editor'))
+const RoadmapBoard = lazy(() => import('@/features/roadmap/components/roadmap-board'))
 
 /** /w/:workspaceId/d/:documentId: one document, with its live editor. */
 export default function DocumentPage() {
@@ -106,8 +111,14 @@ export default function DocumentPage() {
   const canRename = access ? access.canRename : canEdit
 
   return (
-    // One page width for the title, the editor card and old versions (about a printed page).
-    <div className="mx-auto flex w-full max-w-208 flex-col gap-4">
+    // One page width for the title, the editor card and old versions: slightly more than a sheet
+    // of A4, or all there is for a board.
+    <div
+      className={cn(
+        'mx-auto flex w-full flex-col gap-4',
+        document.type !== 'ROADMAP' && 'max-w-224',
+      )}
+    >
       {/* The path to it is in the top bar. */}
       <div className="flex flex-col gap-1">
         <div className="flex items-start justify-between gap-3">
@@ -144,6 +155,7 @@ export default function DocumentPage() {
           </div>
         </div>
         <p className="truncate font-mono text-caption text-ink-faint">
+          {document.type !== 'DOCUMENT' && `${documentTypes[document.type].label} · `}
           Updated {formatDate(document.updatedAt)}
           {/* "View only" is shown by the editor itself; commenting is worth a word here. */}
           {access?.effectiveAccess === 'COMMENTER' && ' · Can comment'}
@@ -161,14 +173,26 @@ export default function DocumentPage() {
         />
       )}
 
+      {document.type === 'PRD' && (
+        <PrdStrip
+          key={`prd-${document.id}`}
+          workspaceId={workspaceId}
+          documentId={document.id}
+          canEdit={access?.canEdit ?? false}
+          canApprove={access?.canManageAccess ?? false}
+        />
+      )}
+
       {/* Keyed: another document gets a fresh live session and comment state. */}
       <DocumentBody
         key={document.id}
         workspaceId={workspaceId}
         documentId={document.id}
+        name={document.name}
+        type={document.type}
         canComment={access?.canComment ?? false}
         canEdit={access?.canEdit ?? false}
-        canDeleteVersions={access?.canManageAccess ?? false}
+        isManager={access?.canManageAccess ?? false}
         panel={panel}
         anyPanelOpen={openPanelId !== null}
         openPanel={openPanel}
@@ -184,10 +208,13 @@ export default function DocumentPage() {
 interface DocumentBodyProps {
   workspaceId: string
   documentId: string
+  name: string
+  /** Which screen it opens in. */
+  type: DocumentType
   canComment: boolean
   canEdit: boolean
-  /** Workspace owners and admins may delete versions. */
-  canDeleteVersions: boolean
+  /** You are a workspace owner or admin: deleting versions, publishing blog posts. */
+  isManager: boolean
   /** This document's panel in front, if it is one of them. */
   panel: DocumentPanel | null
   /** Any panel is open (the chat, say): a comment being written is kept meanwhile. */
@@ -209,9 +236,11 @@ interface DocumentBodyProps {
 function DocumentBody({
   workspaceId,
   documentId,
+  name,
+  type,
   canComment,
   canEdit,
-  canDeleteVersions,
+  isManager,
   panel,
   anyPanelOpen,
   openPanel,
@@ -260,20 +289,28 @@ function DocumentBody({
           key={previewVersion}
           workspaceId={workspaceId}
           documentId={documentId}
+          type={type}
           versionNumber={previewVersion}
           canRestore={canEdit}
-          canDelete={canDeleteVersions}
+          canDelete={isManager}
           onExit={() => onPreviewVersion(null)}
         />
       )}
       {/* Hidden, not closed, during a preview: going back is instant and the session stays. */}
       <div hidden={previewVersion !== null}>
         <Suspense fallback={<EditorLoading />}>
-          <DocumentEditor
-            workspaceId={workspaceId}
-            documentId={documentId}
-            comments={{ store, canComment }}
-          />
+          {type === 'ROADMAP' ? (
+            <RoadmapBoard workspaceId={workspaceId} documentId={documentId} />
+          ) : (
+            <DocumentEditor
+              workspaceId={workspaceId}
+              documentId={documentId}
+              name={name}
+              type={type}
+              comments={{ store, canComment }}
+              canPublish={isManager}
+            />
+          )}
         </Suspense>
       </div>
       {opened.has('comments') && (

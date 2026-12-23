@@ -1,6 +1,6 @@
 import { NotificationEventType, DocumentRole, WorkspaceRole, } from "../../generated/prisma/client.js";
 import type { NotificationRecordWithActor } from "./notification.repository.js";
-import { docAccessOverrideCreatedPayloadSchema, docAccessOverrideChangedPayloadSchema, docAccessOverrideRemovedPayloadSchema, workspaceRoleChangedPayloadSchema, workspaceInvitationReceivedPayloadSchema, } from "./notification.payload.schema.js";
+import { docAccessOverrideCreatedPayloadSchema, docAccessOverrideChangedPayloadSchema, docAccessOverrideRemovedPayloadSchema, workspaceRoleChangedPayloadSchema, workspaceInvitationReceivedPayloadSchema, commentRepliedPayloadSchema, prdPayloadSchema, } from "./notification.payload.schema.js";
 import type { ZodError } from "zod";
 import { AppError } from "../../errors/app.error.js";
 import { logger } from "../../lib/logger.js";
@@ -157,6 +157,40 @@ export interface WorkspaceInvitationReceivedDTO {
   createdAt: Date;
 }
 
+export interface CommentRepliedDTO {
+  id: string;
+  eventType: typeof NotificationEventType.COMMENT_REPLIED;
+  title: string;
+  message: string;
+  actor: NotificationActorDTO;
+  resources: DocumentNotificationResourcesDTO;
+  metadata: {
+    threadId: string;
+    commentId: string;
+    excerpt: string;
+  };
+  url: string | null;
+  readAt: Date | null;
+  createdAt: Date;
+}
+
+/**
+ * A PRD was sent to you for approval, or a PRD you own was approved. The same for blog posts:
+ * someone asks you to publish one, or yours was published.
+ */
+export interface PrdNotificationDTO {
+  id: string;
+  eventType: keyof typeof SIGN_OFF_TEXTS;
+  title: string;
+  message: string;
+  actor: NotificationActorDTO;
+  resources: DocumentNotificationResourcesDTO;
+  metadata: Record<string, never>;
+  url: string | null;
+  readAt: Date | null;
+  createdAt: Date;
+}
+
 /**
  * Approved discriminated public DTO union for all notification events.
  */
@@ -165,7 +199,17 @@ export type NotificationDTO =
   | DocAccessOverrideChangedDTO
   | DocAccessOverrideRemovedDTO
   | WorkspaceRoleChangedDTO
-  | WorkspaceInvitationReceivedDTO;
+  | WorkspaceInvitationReceivedDTO
+  | CommentRepliedDTO
+  | PrdNotificationDTO;
+
+/** Title, and what the actor did to the named document. */
+const SIGN_OFF_TEXTS = {
+  PRD_REVIEW_REQUESTED: { title: "PRD Review Requested", action: "asked you to review" },
+  PRD_APPROVED: { title: "PRD Approved", action: "approved" },
+  BLOG_PUBLISH_REQUESTED: { title: "Publishing Requested", action: "asked you to publish" },
+  BLOG_PUBLISHED: { title: "Blog Post Published", action: "published" },
+} as const;
 
 // ─── Mapping & Read Boundary Validation ───────────────────────────────────
 
@@ -352,6 +396,72 @@ export function toNotificationDTO(
           role: data.role,
         },
         url: null,
+        readAt: record.readAt,
+        createdAt: record.createdAt,
+      };
+    }
+
+    case NotificationEventType.COMMENT_REPLIED: {
+      const parsed = commentRepliedPayloadSchema.safeParse(record.data);
+      if (!parsed.success) {
+        logMalformedPayload(record.id, record.eventType, parsed.error);
+        throw new MalformedNotificationRecordError();
+      }
+      const data = parsed.data;
+      const url =
+        record.documentId && record.workspaceId
+          ? `/d/${record.documentId}`
+          : null;
+
+      return {
+        id: record.id,
+        eventType: record.eventType,
+        title: "New Reply",
+        message: `${actorName} replied in "${data.documentTitle}": ${data.excerpt}`,
+        actor,
+        resources: {
+          workspaceId: record.workspaceId,
+          workspaceName: data.workspaceName,
+          documentId: record.documentId,
+          documentTitle: data.documentTitle,
+        },
+        metadata: {
+          threadId: data.threadId,
+          commentId: data.commentId,
+          excerpt: data.excerpt,
+        },
+        url,
+        readAt: record.readAt,
+        createdAt: record.createdAt,
+      };
+    }
+
+    case NotificationEventType.PRD_REVIEW_REQUESTED:
+    case NotificationEventType.PRD_APPROVED:
+    case NotificationEventType.BLOG_PUBLISH_REQUESTED:
+    case NotificationEventType.BLOG_PUBLISHED: {
+      const parsed = prdPayloadSchema.safeParse(record.data);
+      if (!parsed.success) {
+        logMalformedPayload(record.id, record.eventType, parsed.error);
+        throw new MalformedNotificationRecordError();
+      }
+      const data = parsed.data;
+      const { title, action } = SIGN_OFF_TEXTS[record.eventType];
+
+      return {
+        id: record.id,
+        eventType: record.eventType,
+        title,
+        message: `${actorName} ${action} "${data.documentTitle}".`,
+        actor,
+        resources: {
+          workspaceId: record.workspaceId,
+          workspaceName: data.workspaceName,
+          documentId: record.documentId,
+          documentTitle: data.documentTitle,
+        },
+        metadata: {},
+        url: record.documentId && record.workspaceId ? `/d/${record.documentId}` : null,
         readAt: record.readAt,
         createdAt: record.createdAt,
       };

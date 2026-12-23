@@ -213,6 +213,8 @@ describe("Activity feed (real database)", () => {
       data: { excerpt: "Looks good to me", documentName: "Plan v2" },
     });
     expect(typeof commented.data.commentId).toBe("string");
+    // A new conversation is its own thread
+    expect(commented.data.threadId).toBe(commented.data.commentId);
     expect(deleted).toMatchObject({ actor: owner, data: { documentId, documentName: "Plan v2" } });
     expect(folderDeleted).toMatchObject({
       actor: owner,

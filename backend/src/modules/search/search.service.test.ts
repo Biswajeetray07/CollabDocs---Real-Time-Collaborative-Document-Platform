@@ -18,7 +18,7 @@ const mockMembership = vi.mocked(membershipRepository);
 const USER_ID = "00000000-0000-4000-8000-000000000001";
 const WORKSPACE_ID = "00000000-0000-4000-8000-000000000020";
 const UPDATED_AT = new Date("2026-12-17T09:00:00.000Z");
-const QUERY = { q: "plan", limit: 10 };
+const QUERY = { q: "plan", limit: 10, in: "all" as const };
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -26,6 +26,7 @@ beforeEach(() => {
     {
       id: "doc-1",
       name: "Plan",
+      type: "PRD",
       workspaceId: WORKSPACE_ID,
       workspaceName: "Product",
       folderId: null,
@@ -53,8 +54,8 @@ describe("SearchService.searchAll", () => {
   it("searches all the user's workspaces (no workspace filter) and maps both result lists", async () => {
     const result = await searchService.searchAll(USER_ID, QUERY);
 
-    expect(mockSearch.searchDocuments).toHaveBeenCalledWith({ userId: USER_ID }, "plan", 10);
-    expect(mockSearch.searchFolders).toHaveBeenCalledWith({ userId: USER_ID }, "plan", 10);
+    expect(mockSearch.searchDocuments).toHaveBeenCalledWith({ userId: USER_ID }, "plan", 10, "all");
+    expect(mockSearch.searchFolders).toHaveBeenCalledWith({ userId: USER_ID }, "plan", 10, "all");
     expect(mockMembership.findMembership).not.toHaveBeenCalled();
     expect(result).toEqual({
       query: "plan",
@@ -62,6 +63,7 @@ describe("SearchService.searchAll", () => {
         {
           id: "doc-1",
           name: "Plan",
+          type: "PRD",
           workspaceId: WORKSPACE_ID,
           workspaceName: "Product",
           folderId: null,
@@ -92,8 +94,18 @@ describe("SearchService.searchWorkspace", () => {
 
     expect(mockMembership.findMembership).toHaveBeenCalledWith(WORKSPACE_ID, USER_ID);
     const scope = { userId: USER_ID, workspaceId: WORKSPACE_ID };
-    expect(mockSearch.searchDocuments).toHaveBeenCalledWith(scope, "plan", 10);
-    expect(mockSearch.searchFolders).toHaveBeenCalledWith(scope, "plan", 10);
+    expect(mockSearch.searchDocuments).toHaveBeenCalledWith(scope, "plan", 10, "all");
+    expect(mockSearch.searchFolders).toHaveBeenCalledWith(scope, "plan", 10, "all");
+  });
+
+  it("passes a names-only search (the search bars) to both lists", async () => {
+    mockMembership.findMembership.mockResolvedValue({ role: "VIEWER" } as never);
+
+    await searchService.searchWorkspace(WORKSPACE_ID, USER_ID, { ...QUERY, in: "name" });
+
+    const scope = { userId: USER_ID, workspaceId: WORKSPACE_ID };
+    expect(mockSearch.searchDocuments).toHaveBeenCalledWith(scope, "plan", 10, "name");
+    expect(mockSearch.searchFolders).toHaveBeenCalledWith(scope, "plan", 10, "name");
   });
 
   it("returns 404 Workspace not found to a non-member without searching", async () => {

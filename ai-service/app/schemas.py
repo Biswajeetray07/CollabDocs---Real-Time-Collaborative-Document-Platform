@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
@@ -17,15 +17,40 @@ class ChatMessage(CamelModel):
     content: str = Field(min_length=1, max_length=8_000)
 
 
+class PostDetails(CamelModel):
+    """What a blog post has beside its title and text."""
+
+    summary: str = Field(default="", max_length=300)
+    tags: list[str] = Field(default=[], max_length=5)
+
+
+class PaperDetails(CamelModel):
+    """What a research paper has beside its title and text."""
+
+    # IEEE, ACM, LNCS, APA or MLA; the Express backend checks the value.
+    format: str = Field(max_length=10)
+    # Each as one line: its key, title, authors and year.
+    sources: list[Annotated[str, Field(max_length=300)]] = Field(default=[], max_length=200)
+
+
 class DocumentContext(CamelModel):
     """The document open in the user's editor, sent by the frontend."""
 
     id: str = Field(min_length=1, max_length=64)
     title: str = Field(max_length=200)
+    # The app's document type (DOCUMENT, ROADMAP, ...); the Express backend checks the value.
+    type: str = Field(default="DOCUMENT", max_length=32)
     text: str = Field(max_length=300_000)
     selection: str | None = Field(default=None, max_length=8_000)
     before_cursor: str | None = Field(default=None, max_length=8_000)
     can_edit: bool = False
+    # The line of `text` each block (paragraph, heading, list item, table...) starts on. Sent for
+    # text documents the user can edit: propose_edits refers to blocks by number, from 1.
+    blocks: list[int] = Field(default=[], max_length=50_000)
+    # Blog posts only.
+    post: PostDetails | None = None
+    # Research papers only.
+    paper: PaperDetails | None = None
 
 
 class ChatRequest(CamelModel):

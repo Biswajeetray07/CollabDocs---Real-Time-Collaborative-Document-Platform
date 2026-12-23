@@ -93,6 +93,39 @@ export class NotificationService {
   }
 
   /**
+   * Persists several notifications in ONE insert within the caller's transaction (one event
+   * telling several people, e.g. a reply notifying everyone in the conversation). Same rules as
+   * createNotification for each input: schema validation (NOTIF-02: a failure is an internal
+   * 500 that rolls the caller back) and self-notification suppression. Returns the created
+   * records (with joined actor) in input order; an empty list when nothing is left to create.
+   */
+  async createNotifications(
+    tx: Prisma.TransactionClient,
+    inputs: readonly CreateNotificationInput[],
+  ): Promise<NotificationRecordWithActor[]> {
+    const toCreate: CreateNotificationInput[] = [];
+    for (const input of inputs) {
+      const parsed = createNotificationInputSchema.safeParse(input);
+      if (!parsed.success) {
+        logInternalValidationFailure(
+          "createNotificationInput",
+          parsed.error,
+          (input as { eventType?: unknown } | null | undefined)?.eventType,
+        );
+        throw new InternalNotificationValidationError();
+      }
+      if (parsed.data.actorId !== parsed.data.recipientId) {
+        toCreate.push(parsed.data);
+      }
+    }
+
+    if (toCreate.length === 0) {
+      return [];
+    }
+    return this.repo.createNotifications(tx, toCreate);
+  }
+
+  /**
    * Retrieves a paginated list of notifications for the specified recipient.
    *
    * Architectural & Business Invariants:

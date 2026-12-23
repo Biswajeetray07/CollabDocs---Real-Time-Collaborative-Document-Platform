@@ -16,6 +16,9 @@ const mockFindMany = vi.mocked(prisma.comment.findMany) as unknown as ReturnType
 
 const DOC_ID = "doc-1";
 const ORDER = [{ createdAt: "desc" }, { id: "desc" }];
+// Every page carries each comment's author and resolver (name and email only)
+const PERSON = { select: { id: true, name: true, email: true } };
+const INCLUDE_AUTHOR = { author: PERSON, resolvedBy: PERSON };
 const T1 = new Date("2026-06-15T12:00:03.000Z");
 const T2 = new Date("2026-06-15T12:00:02.000Z");
 const T3 = new Date("2026-06-15T12:00:01.000Z");
@@ -51,6 +54,7 @@ describe("CommentRepository.findPageByTarget (API-03C)", () => {
     expect(lastQuery()).toEqual({
       where: { targetType: CommentTargetType.DOCUMENT, targetId: DOC_ID },
       orderBy: ORDER,
+      include: INCLUDE_AUTHOR,
       take: 21,
     });
   });
@@ -61,6 +65,7 @@ describe("CommentRepository.findPageByTarget (API-03C)", () => {
     expect(lastQuery()).toEqual({
       where: { targetType: CommentTargetType.DOCUMENT, targetId: DOC_ID },
       orderBy: ORDER,
+      include: INCLUDE_AUTHOR,
       take: 6,
     });
   });
@@ -80,6 +85,7 @@ describe("CommentRepository.findPageByTarget (API-03C)", () => {
         ],
       },
       orderBy: ORDER,
+      include: INCLUDE_AUTHOR,
       take: 11,
     });
   });

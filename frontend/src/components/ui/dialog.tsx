@@ -12,13 +12,15 @@ interface DialogProps {
   children?: ReactNode
   /** Action buttons, right-aligned at the bottom. */
   footer?: ReactNode
-  size?: 'sm' | 'md' | 'lg'
+  /** xl: about as wide as a printed page. */
+  size?: 'sm' | 'md' | 'lg' | 'xl'
 }
 
 const widths = {
   sm: 'max-w-sm',
   md: 'max-w-md',
   lg: 'max-w-xl',
+  xl: 'max-w-208',
 } as const
 
 /**

@@ -1,9 +1,9 @@
 import { Link } from 'react-router'
-import { DocumentIcon } from '@/components/icons'
 import { Eyebrow } from '@/components/ui/eyebrow'
 import { formatShortDate } from '@/lib/format'
 import { documentUrl } from '../paths'
 import { useRecentDocuments } from '../queries'
+import { DocumentTypeIcon } from './document-type-icon'
 
 /** At most this many on a workspace's overview (one row). */
 const IN_WORKSPACE = 4
@@ -31,7 +31,7 @@ export function RecentDocuments({ workspaceId }: { workspaceId?: string }) {
               className="flex h-full items-start gap-3 rounded-card bg-canvas p-3 ring-1 ring-line-soft ring-inset transition-shadow hover:ring-line-strong"
             >
               <span className="flex size-8 shrink-0 items-center justify-center rounded-field bg-sky-wash text-sky-deep">
-                <DocumentIcon className="size-4" />
+                <DocumentTypeIcon type={document.type} className="size-4" />
               </span>
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span className="truncate text-ui font-medium text-ink-strong">

@@ -1,4 +1,9 @@
+/* The roadmap board's library (React Flow, layer "xyflow") sits below our utility classes, so
+   ours win wherever they meet. Must come first: the first mention of a layer sets its place. */
+@layer theme, base, components, xyflow, utilities;
 @import "tailwindcss";
+@import "./features/paper/paper.css";
+@import "./features/resume/resume.css";
 
 /*
  * CollabDocs design tokens.
@@ -51,6 +56,11 @@
   --color-coral-wash: #ffeff1;
   --color-coral-line: #f5b5bf;
   --color-coral-deep: #8a1630;
+
+  /* Only for text the assistant suggests adding (the pair of coral for removing) */
+  --color-green-wash: #e7f8ed;
+  --color-green-line: #8fd8aa;
+  --color-green-deep: #11613a;
 
   --color-sky: #0b9de3;
   --color-sky-wash: #e9f7fe;
@@ -159,6 +169,15 @@
     margin-top: 0.75em;
   }
 
+  /* Blog posts, written and previewed: larger text, made for reading. */
+  .article-text .doc-prose {
+    font-size: 1.125rem;
+  }
+  /* A heading jumped to from the outline stops below the bars at the top. */
+  :is(.article-text, .paper-text) .doc-prose :is(h1, h2, h3) {
+    scroll-margin-top: 10rem;
+  }
+
   .doc-prose h1,
   .doc-prose h2,
   .doc-prose h3 {
@@ -176,6 +195,12 @@
   }
   .doc-prose h3 {
     font-size: var(--text-subheading);
+  }
+  .article-text .doc-prose h2 {
+    font-size: 1.5rem;
+  }
+  .article-text .doc-prose h3 {
+    font-size: 1.25rem;
   }
 
   .doc-prose strong {
@@ -281,13 +306,308 @@
     text-decoration: line-through;
   }
 
-  /* "Start writing…" in an empty document */
+  /* Requirements of a PRD: number, text, priority and status in a row */
+  .doc-prose .requirement-progress {
+    font-size: var(--text-small);
+    color: var(--color-ink-muted);
+    user-select: none;
+  }
+  .doc-prose [data-type="requirementList"] ul {
+    margin-top: 0.375rem;
+    padding-left: 0;
+    border-top: 1px solid var(--color-line-soft);
+    list-style: none;
+  }
+  .doc-prose li[data-type="requirement"] {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    margin-top: 0;
+    padding: 0.375rem 0;
+    border-bottom: 1px solid var(--color-line-soft);
+  }
+  .doc-prose li[data-type="requirement"] > * {
+    margin-top: 0;
+  }
+  .doc-prose li[data-type="requirement"] > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .doc-prose li[data-status="DONE"] > div {
+    color: var(--color-ink-faint);
+  }
+  .doc-prose .requirement-id {
+    flex: none;
+    min-width: 2.25rem;
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    line-height: 1.75rem;
+    color: var(--color-ink-muted);
+    user-select: none;
+  }
+  .doc-prose :is(.requirement-priority, .requirement-status) {
+    flex: none;
+    height: 1.5rem;
+    margin-top: 0.125rem;
+    padding: 0 0.375rem;
+    border-radius: var(--radius-chip);
+    background-color: var(--color-grey-wash);
+    font-size: var(--text-caption);
+    font-weight: 500;
+    line-height: 1.5rem;
+    color: var(--color-grey-deep);
+  }
+  .doc-prose select:is(.requirement-priority, .requirement-status) {
+    cursor: pointer;
+  }
+  .doc-prose[contenteditable="false"] select:is(.requirement-priority, .requirement-status) {
+    appearance: none;
+    pointer-events: none;
+  }
+  .doc-prose li[data-priority="MUST"] > .requirement-priority {
+    background-color: var(--color-coral-wash);
+    color: var(--color-coral-deep);
+  }
+  .doc-prose li[data-priority="SHOULD"] > .requirement-priority {
+    background-color: var(--color-amber-wash);
+    color: var(--color-amber-deep);
+  }
+  .doc-prose li[data-status="IN_PROGRESS"] > .requirement-status {
+    background-color: var(--color-sky-wash);
+    color: var(--color-sky-deep);
+  }
+  .doc-prose li[data-status="DONE"] > .requirement-status {
+    background-color: var(--color-cyan-wash);
+    color: var(--color-cyan-deep);
+  }
+  /* On a phone the two menus go below the text. */
+  @media (width < 40rem) {
+    .doc-prose li[data-type="requirement"] {
+      flex-wrap: wrap;
+    }
+    .doc-prose li[data-type="requirement"] > div {
+      flex-basis: calc(100% - 2.75rem);
+    }
+    .doc-prose .requirement-priority {
+      margin-left: 2.75rem;
+    }
+  }
+
+  /* Resumes: small headings with a line below, as on the page */
+  .resume-text .doc-prose h1 {
+    margin-top: 1.5em;
+    padding-bottom: 0.125rem;
+    border-bottom: 1px solid var(--color-line-strong);
+    font-size: var(--text-subheading);
+    font-variant-caps: small-caps;
+    letter-spacing: 0.03em;
+  }
+  .resume-text .doc-prose > h1:first-child {
+    margin-top: 0;
+  }
+  /* An entry: title and dates, organisation and place below them */
+  .doc-prose [data-type="resumeEntry"] {
+    position: relative;
+    display: grid;
+    grid-template: "title dates" "organisation place" / minmax(0, 1fr) minmax(0, 14rem);
+    column-gap: 1rem;
+    break-inside: avoid;
+    break-after: avoid;
+  }
+  .doc-prose [data-type="resumeEntry"] + ul {
+    margin-top: 0.25rem;
+  }
+  .doc-prose .entry-title {
+    grid-area: title;
+    font-weight: 600;
+    color: var(--color-ink-strong);
+  }
+  .doc-prose .entry-organisation {
+    grid-area: organisation;
+    font-style: italic;
+  }
+  .doc-prose .entry-place {
+    grid-area: place;
+    font-style: italic;
+    text-align: right;
+  }
+  .doc-prose .entry-dates {
+    grid-area: dates;
+    text-align: right;
+  }
+  .doc-prose .entry-title[data-hint]::before {
+    content: attr(data-hint);
+    float: left;
+    height: 0;
+    font-weight: 400;
+    color: var(--color-ink-faint);
+    pointer-events: none;
+  }
+  .doc-prose [data-type="resumeEntry"] input {
+    width: 100%;
+    min-width: 0;
+    border-radius: 2px;
+    background: none;
+    color: inherit;
+  }
+  .doc-prose [data-type="resumeEntry"] input::placeholder {
+    color: var(--color-ink-faint);
+  }
+  .doc-prose [data-type="resumeEntry"] input:focus-visible {
+    outline: none;
+    background-color: var(--color-sky-wash);
+  }
+  .doc-prose[contenteditable="false"] [data-type="resumeEntry"] input {
+    pointer-events: none;
+  }
+  /* Its buttons float above its corner while you are in it or point at it. */
+  .doc-prose .entry-actions {
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    display: flex;
+    border-radius: var(--radius-chip);
+    background-color: var(--color-canvas);
+    box-shadow: inset 0 0 0 1px var(--color-line);
+    opacity: 0;
+    user-select: none;
+  }
+  .doc-prose [data-type="resumeEntry"]:is(:hover, :focus-within) > .entry-actions {
+    opacity: 1;
+  }
+  .doc-prose[contenteditable="false"] .entry-actions {
+    display: none;
+  }
+  .doc-prose .entry-actions button {
+    width: 1.75rem;
+    height: 1.5rem;
+    border-radius: var(--radius-chip);
+    font-size: var(--text-small);
+    line-height: 1.5rem;
+    color: var(--color-ink-muted);
+    cursor: pointer;
+  }
+  .doc-prose .entry-actions button:hover {
+    background-color: var(--color-grey-wash);
+    color: var(--color-ink-strong);
+  }
+
+  /* Tables: equal columns that always fit the page, so long text wraps inside its cell. */
+  .doc-prose table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+  }
+  .doc-prose th,
+  .doc-prose td {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--color-line);
+    text-align: left;
+    vertical-align: top;
+  }
+  .doc-prose th {
+    background-color: var(--color-surface-soft);
+    font-weight: 600;
+    color: var(--color-ink-strong);
+  }
+  .doc-prose :is(th, td) > * + * {
+    margin-top: 0.25em;
+  }
+  /* Cells selected by dragging across them. */
+  .doc-prose .selectedCell {
+    background-color: var(--color-sky-wash);
+  }
+
+  /* "Start writing…" in an empty document, and what to write in an empty section */
   .doc-prose p.is-editor-empty:first-child::before {
     content: attr(data-placeholder);
+    white-space: pre-line;
+  }
+  .doc-prose p[data-hint]::before {
+    content: attr(data-hint);
+  }
+  .doc-prose p.is-editor-empty:first-child::before,
+  .doc-prose p[data-hint]::before {
     float: left;
     height: 0;
     color: var(--color-ink-faint);
     pointer-events: none;
+  }
+
+  /* Research papers: the numbers of sections and tables, and the captions of tables */
+  .doc-prose p[data-type="tableCaption"] {
+    margin-top: 1.5em;
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    color: var(--color-ink-strong);
+    break-after: avoid;
+  }
+  .doc-prose p[data-type="tableCaption"] + table,
+  .doc-prose p[data-type="tableCaption"] + .tableWrapper {
+    margin-top: 0.375rem;
+  }
+  .doc-prose [data-label]:not([data-hint])::before {
+    content: attr(data-label) " ";
+  }
+  .doc-prose [data-label][data-label-above]:not([data-hint])::before {
+    content: attr(data-label) "\A";
+    white-space: pre;
+  }
+  .doc-prose p[data-label]::before {
+    font-weight: 600;
+  }
+  .doc-prose p[data-label][data-hint]::before {
+    content: attr(data-label) "  " attr(data-hint);
+    font-weight: 400;
+    white-space: pre;
+  }
+
+  /* Citations read as the paper's format writes them (editor/paper-extensions.ts). */
+  .doc-prose cite {
+    font-style: inherit;
+  }
+  .doc-prose cite[data-cite] {
+    border-radius: 2px;
+    color: var(--color-sky-deep);
+    cursor: pointer;
+  }
+  .doc-prose cite[data-cite]::before {
+    content: attr(data-cite);
+  }
+  .doc-prose cite[data-cite]:hover,
+  .doc-prose cite.ProseMirror-selectednode {
+    background-color: var(--color-sky-wash);
+  }
+  .doc-prose cite[data-missing] {
+    background-color: var(--color-coral-wash);
+    color: var(--color-coral-deep);
+  }
+
+  /* Formulas (editor/equation.ts): an equation in the middle, its number at the right */
+  .doc-prose [data-equation] {
+    display: grid;
+    grid-template-columns: 1fr minmax(0, auto) 1fr;
+    align-items: center;
+  }
+  .doc-prose [data-equation] > .katex-display {
+    grid-area: 1 / 2;
+    padding-block: 0.25em;
+    overflow: auto hidden;
+  }
+  .doc-prose [data-equation][data-label]::before {
+    grid-area: 1 / 3;
+    justify-self: end;
+    padding-left: 1em;
+  }
+  .doc-prose[contenteditable="true"] :is([data-math], [data-equation]) {
+    border-radius: 2px;
+    cursor: pointer;
+  }
+  .doc-prose[contenteditable="true"]
+    :is([data-math], [data-equation]):is(:hover, .ProseMirror-selectednode) {
+    background-color: var(--color-sky-wash);
   }
 
   .doc-prose[contenteditable="false"] ul[data-type="taskList"] input {
@@ -335,6 +655,107 @@
   .comment-highlight-draft {
     background-color: var(--color-amber-line);
     border-bottom: 2px dashed var(--color-amber);
+  }
+
+  /* Changes the assistant suggests: what goes in red, what comes in green. */
+  .edit-removed {
+    background-color: var(--color-coral-wash);
+    color: var(--color-coral-deep);
+    text-decoration: line-through;
+  }
+  .doc-prose .edit-removed-block {
+    border-radius: var(--radius-chip);
+    background-color: var(--color-coral-wash);
+    box-shadow: 0 0 0 4px var(--color-coral-wash);
+    text-decoration: line-through;
+    text-decoration-color: var(--color-coral-line);
+  }
+  .edit-added {
+    background-color: var(--color-green-wash);
+    color: var(--color-green-deep);
+  }
+  .edit-added-block {
+    padding: 0.25rem 0.5rem;
+    border-left: 3px solid var(--color-green-line);
+    border-radius: var(--radius-chip);
+    background-color: var(--color-green-wash);
+  }
+  .edit-added,
+  .edit-added-block {
+    /* A preview: its links and tick boxes do nothing yet. */
+    pointer-events: none;
+  }
+  .edit-added-block > * + * {
+    margin-top: 0.75em;
+  }
+  .edit-added-block > :first-child {
+    margin-top: 0;
+  }
+  .edit-controls {
+    margin-top: 0.5rem;
+    margin-bottom: 0.75rem;
+    user-select: none;
+  }
+  .edit-buttons {
+    display: flex;
+    gap: 0.375rem;
+    margin-top: 0.375rem;
+  }
+  .edit-buttons button {
+    padding: 0.125rem 0.625rem;
+    border-radius: 999px;
+    background-color: var(--color-canvas);
+    box-shadow: inset 0 0 0 1px var(--color-line-strong);
+    font-size: var(--text-caption);
+    font-weight: 600;
+    line-height: 1.6;
+    color: var(--color-coral-deep);
+    cursor: pointer;
+  }
+  .edit-buttons button:first-child {
+    color: var(--color-green-deep);
+  }
+  .edit-buttons button:hover {
+    background-color: var(--color-surface-soft);
+  }
+}
+
+/*
+ * "Save as PDF or print" (editor/print-document.ts) puts a clean copy of the document on the page
+ * and prints only that. Outside the layers, so nothing of the app's own styling wins over it.
+ */
+.print-page {
+  display: none;
+}
+
+@media print {
+  body:has(> .print-page) > :not(.print-page) {
+    display: none !important;
+  }
+
+  .print-page {
+    display: block;
+    print-color-adjust: exact;
+  }
+  .print-page > h1 {
+    margin-bottom: 1.5rem;
+    font-size: var(--text-display);
+  }
+  .print-page .doc-prose {
+    min-height: 0;
+  }
+  .print-page .doc-prose pre {
+    white-space: pre-wrap;
+  }
+  .print-page :is(h1, h2, h3) {
+    break-after: avoid;
+  }
+  .print-page :is(tr, pre, blockquote, li[data-type="requirement"]) {
+    break-inside: avoid;
+  }
+
+  @page {
+    margin: 18mm;
   }
 }
 

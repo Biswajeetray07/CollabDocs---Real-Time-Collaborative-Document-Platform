@@ -22,7 +22,8 @@ class Settings(BaseSettings):
     express_api_url: str = "http://127.0.0.1:5000"
 
     max_document_chars: int = 120_000
-    request_timeout_seconds: int = 120
+    # Drafting a large roadmap can take a minute or two.
+    request_timeout_seconds: int = 240
 
     @field_validator("nvidia_base_url", "ai_fallback_model", mode="before")
     @classmethod

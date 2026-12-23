@@ -53,6 +53,10 @@ export interface CollaborationClient {
  * - comment:deleted  { documentId, commentId }  a comment was deleted
  *   Comment events reach every member, including the author's own connections: clients
  *   de-duplicate by comment ID.
+ * - prd:changed  { documentId }  a PRD's owner, date or approval changed: reload them over HTTP
+ * - blog:changed { documentId }  a blog post's summary or tags changed: reload them over HTTP
+ * - paper:changed { documentId } a paper's format, authors or keywords changed: the same
+ * - resume:changed { documentId } a resume's name, contact details or design changed: the same
  */
 export type CollaborationServerEvent =
   | "doc:update"
@@ -62,7 +66,11 @@ export type CollaborationServerEvent =
   | "awareness:update"
   | "comment:created"
   | "comment:updated"
-  | "comment:deleted";
+  | "comment:deleted"
+  | "prd:changed"
+  | "blog:changed"
+  | "paper:changed"
+  | "resume:changed";
 
 /**
  * - DELETED: the document no longer exists.
@@ -680,10 +688,6 @@ export class CollaborationSessionManager implements CollaborationHooks {
 
   /** A comment on the document changed (REST): tell everyone who has it open. */
   commentChanged(documentId: string, event: CommentRealtimeEvent): void {
-    const session = this.sessions.get(documentId);
-    if (!session || session.closed) {
-      return;
-    }
     const eventName: CollaborationServerEvent =
       event.type === "created"
         ? "comment:created"
@@ -694,9 +698,41 @@ export class CollaborationSessionManager implements CollaborationHooks {
       event.type === "deleted"
         ? { documentId, commentId: event.commentId }
         : { documentId, comment: event.comment };
+    this.sendToMembers(documentId, eventName, payload);
+  }
+
+  /** A PRD's details changed (REST): tell everyone who has it open. */
+  prdChanged(documentId: string): void {
+    this.sendToMembers(documentId, "prd:changed", { documentId });
+  }
+
+  /** A blog post's details changed (REST): tell everyone who has it open. */
+  blogChanged(documentId: string): void {
+    this.sendToMembers(documentId, "blog:changed", { documentId });
+  }
+
+  /** A research paper's details changed (REST): tell everyone who has it open. */
+  paperChanged(documentId: string): void {
+    this.sendToMembers(documentId, "paper:changed", { documentId });
+  }
+
+  /** A resume's details changed (REST): tell everyone who has it open. */
+  resumeChanged(documentId: string): void {
+    this.sendToMembers(documentId, "resume:changed", { documentId });
+  }
+
+  private sendToMembers(
+    documentId: string,
+    event: CollaborationServerEvent,
+    payload: unknown,
+  ): void {
+    const session = this.sessions.get(documentId);
+    if (!session || session.closed) {
+      return;
+    }
     for (const member of session.members.values()) {
       if (!member.pending) {
-        member.client.send(eventName, payload);
+        member.client.send(event, payload);
       }
     }
   }

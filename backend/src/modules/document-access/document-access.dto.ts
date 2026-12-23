@@ -29,6 +29,29 @@ export interface DocumentMemberAccessDTO {
 }
 
 /**
+ * The authenticated user's own access to one document (GET .../access/me): their permission,
+ * where it comes from, and what it allows. Lets clients show only the actions the server will
+ * accept; every action is still authorized on its own request.
+ */
+export interface MyDocumentAccessDTO {
+  workspaceRole: WorkspaceRole;
+  /** Their document-level override, or null if access is inherited (always null for OWNER/ADMIN). */
+  documentRole: DocumentRole | null;
+  effectiveAccess: EffectiveAccess;
+  accessSource: AccessSource;
+  canRead: boolean;
+  canComment: boolean;
+  canEdit: boolean;
+  /** May open the access list and share (within the sharing policy). */
+  canShare: boolean;
+  /** May change or remove any member's document access (OWNER/ADMIN). */
+  canManageAccess: boolean;
+  canRename: boolean;
+  canMove: boolean;
+  canDelete: boolean;
+}
+
+/**
  * Public DTO representing an explicit DocumentAccess record returned from mutations.
  */
 export interface DocumentAccessDTO {

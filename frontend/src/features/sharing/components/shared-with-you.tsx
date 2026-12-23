@@ -1,8 +1,8 @@
 import { Link } from 'react-router'
-import { DocumentIcon } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Eyebrow } from '@/components/ui/eyebrow'
 import { Tag } from '@/components/ui/tag'
+import { DocumentTypeIcon } from '@/features/documents/components/document-type-icon'
 import { documentUrl } from '@/features/documents/paths'
 import { useWorkspaces } from '@/features/workspaces/queries'
 import { formatShortDate } from '@/lib/format'
@@ -68,7 +68,7 @@ function SharedCard({
       className="flex h-full items-start gap-3 rounded-card bg-canvas p-3 ring-1 ring-line-soft ring-inset transition-shadow hover:ring-line-strong"
     >
       <span className="flex size-8 shrink-0 items-center justify-center rounded-field bg-cyan-wash text-cyan-deep">
-        <DocumentIcon className="size-4" />
+        <DocumentTypeIcon type={document.type} className="size-4" />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="truncate text-ui font-medium text-ink-strong">{document.name}</span>

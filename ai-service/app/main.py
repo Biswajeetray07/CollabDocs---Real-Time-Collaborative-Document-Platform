@@ -67,6 +67,7 @@ async def chat(
         api=ExpressAPI(http, x_user_token),
         workspace_id=request.workspace_id,
         document=request.document,
+        max_document_chars=settings.max_document_chars,
     )
     return StreamingResponse(
         stream_chat(

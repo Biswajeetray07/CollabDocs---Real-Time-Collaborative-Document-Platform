@@ -106,6 +106,20 @@ def step_label(tool_call: dict) -> str:
         return f"Comparing with version {_short(args.get('from_version'))}"
     if name == "propose_document":
         return f"Preparing a new document “{_short(args.get('title'))}”"
+    if name == "propose_roadmap":
+        return "Drafting the roadmap"
+    if name == "propose_edits":
+        return "Preparing the changes"
+    if name == "propose_post_details":
+        return "Writing suggestions for the post"
+    if name == "structure_paper":
+        return "Working out the structure of the text"
+    if name == "read_references":
+        return "Checking the references against your list"
+    if name == "suggest_searches":
+        return "Choosing words to search for"
+    if name == "ask_user":
+        return "Checking something with you first"
     return "Looking something up"
 
 
@@ -144,7 +158,14 @@ async def stream_chat(
         answer: list[str] = []
         actions: list[str] = []
         title: str | None = None
-        config ={"configurable": {"tool_context": tool_context, "run": run}}
+        draft: dict | None = None
+        edits: dict | None = None
+        details: dict | None = None
+        structure: dict | None = None
+        references: dict | None = None
+        searches: dict | None = None
+        questions: dict | None = None
+        config = {"configurable": {"tool_context": tool_context, "run": run}}
         try:
             async with asyncio.timeout(timeout_seconds):
                 async for mode, payload in graph.astream(
@@ -174,16 +195,50 @@ async def stream_chat(
                         if update:
                             actions = update.get("actions", [])
                             title = update.get("proposed_title")
+                            draft = update.get("proposed_roadmap")
+                            edits = update.get("proposed_edits")
+                            details = update.get("proposed_details")
+                            structure = update.get("proposed_structure")
+                            references = update.get("found_references")
+                            searches = update.get("suggested_searches")
+                            questions = update.get("questions")
 
-            tail = think.flush()
+            # A proposal or question comes with its own words, in place of a written answer.
+            shown = questions or structure or references or edits or searches or details or draft
+            tail = shown["note"] if shown else think.flush()
             if tail:
+                run.first_text()
                 answer.append(tail)
                 yield sse("text", {"text": tail})
+            if not "".join(answer).strip():
+                run.outcome = "error"
+                yield sse("error", {"message": "The assistant gave no answer. Please ask again."})
+                return
             if cache_key and "".join(answer).strip():
                 cache.put(cache_key, "".join(answer), actions)
             run.outcome = "done"
             # `title`: the name the agent proposed for a new document (propose_document).
-            yield sse("actions", {"actions": actions, **({"title": title} if title else {})})
+            # `roadmap`: the topics it drafted for the open roadmap (propose_roadmap).
+            # `edits`: changes to the open document for the user to accept or reject (propose_edits).
+            # `details`: titles, a summary or tags for the open blog post (propose_post_details).
+            # `structure`: where the parts of the open paper's text begin (structure_paper).
+            # `references`: the entries of its typed list of references (read_references).
+            # `searches`: words to search for sources to cite, for the user to run (suggest_searches).
+            # `questions`: what it needs to know first, with answers to click (ask_user).
+            extras = {
+                "title": title,
+                "roadmap": draft and draft["roadmap"],
+                "edits": edits and edits["edits"],
+                "details": details and details["details"],
+                "structure": structure and structure["structure"],
+                "references": references and references["references"],
+                "searches": searches and searches["searches"],
+                "questions": questions and questions["questions"],
+            }
+            yield sse(
+                "actions",
+                {"actions": actions, **{name: value for name, value in extras.items() if value}},
+            )
             yield sse("done", {"runId": run.run_id})
         except TimeoutError:
             run.outcome = "timeout"
