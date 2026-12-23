@@ -11,6 +11,7 @@ import { CommentHighlights } from '@/features/comments/editor/comment-highlights
 import type { CommentUiStore } from '@/features/comments/editor/comment-ui-store'
 import type { DocumentType } from '@/features/documents/types'
 import { Citation } from './citation'
+import { DraftPreviews } from './draft-preview'
 import { EditSuggestions } from './edit-suggestions'
 import { Equation, InlineMath } from './equation'
 import { PaperNumbers, TableCaption } from './paper-extensions'
@@ -95,6 +96,7 @@ export function collaborativeExtensions({
     // After Collaboration: it reads the shared document's positions.
     CommentHighlights.configure({ store: comments }),
     EditSuggestions,
+    DraftPreviews,
   ]
 }
 

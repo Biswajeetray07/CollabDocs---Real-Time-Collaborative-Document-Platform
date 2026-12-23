@@ -8,9 +8,11 @@ from langchain_core.messages import AIMessage
 
 from app.cache import AnswerCache
 from app.graph.build import ANSWER_NODES
-from app.graph.prompts import FOR_DOCUMENT
+from app.graph.nodes import can_insert, can_propose_edits, card_place, roadmap_is_open
+from app.graph.prompts import FOR_DOCUMENT, FOR_DOCUMENT_END
 from app.graph.state import initial_state
 from app.graph.tools import ToolContext
+from app.live_calls import LONG_CALLS, LiveCalls
 from app.models import choice_of, label_of
 from app.resilience import AnswerInterrupted, ModelUnavailable
 from app.run_log import RunRecord
@@ -29,18 +31,47 @@ PROBLEMS = {
 }
 
 
+# A comment line, which readers of server-sent events skip.
+PING = ": ping\n\n"
+
+
+async def with_pings(events: AsyncIterator[str], seconds: float = 15) -> AsyncIterator[str]:
+    """The same events, with a ping whenever nothing came for a while: a model can think for longer
+    than the servers in between keep a silent connection open."""
+    queue: asyncio.Queue[str | None] = asyncio.Queue()
+
+    async def read() -> None:
+        try:
+            async for event in events:
+                queue.put_nowait(event)
+        finally:
+            queue.put_nowait(None)
+
+    # Read in one task of its own: waiting for the next event can then time out without ending it.
+    task = asyncio.create_task(read())
+    try:
+        while True:
+            try:
+                event = await asyncio.wait_for(queue.get(), seconds)
+            except TimeoutError:
+                yield PING
+                continue
+            if event is None:
+                return
+            yield event
+    finally:
+        task.cancel()  # The user stopped the answer or closed the panel.
+
+
 class ThinkFilter:
-    """Removes <think>...</think> reasoning and the mark for document text from streamed text, even
-    when a tag is split across chunks."""
+    """Removes <think>...</think> reasoning from streamed text, even when a tag is split across
+    chunks."""
 
     OPEN, CLOSE = "<think>", "</think>"
-    MARKS = (FOR_DOCUMENT, FOR_DOCUMENT.replace("<", "</"))
 
     def __init__(self) -> None:
         self._buffer = ""
-        self._held = ""  # may be the start of a mark
         self._inside = False
-        self._started = False
 
     def feed(self, text: str) -> str:
         self._buffer += text
@@ -64,25 +95,57 @@ class ThinkFilter:
                 out.append(self._buffer[:start])
                 self._buffer = self._buffer[start + len(self.OPEN) :]
                 self._inside = True
-        return self._emit("".join(out))
+        return "".join(out)
 
     def flush(self) -> str:
         rest = "" if self._inside else self._buffer
         self._buffer = ""
-        return self._emit(rest, last=True)
+        return rest
 
-    def _emit(self, text: str, last: bool = False) -> str:
+
+class AnswerSplitter:
+    """
+    Tells what the assistant says in the chat from the text it writes for a document, and gives
+    both as (is_draft, text). In a typed answer the text for a document stands between marks. For an
+    answer known to be all one or the other, `is_draft` says which; marks in it are just removed.
+    """
+
+    MARKS = {FOR_DOCUMENT: True, FOR_DOCUMENT_END: False}
+
+    def __init__(self, is_draft: bool | None = None) -> None:
+        self._has_marks = is_draft is None
+        self._is_draft = bool(is_draft)
+        self._held = ""  # may be the start of a mark
+        self._at_start = True  # of the answer, or of a part of it
+        self._begun: set[bool] = set()
+
+    def feed(self, text: str, last: bool = False) -> list[tuple[bool, str]]:
         text = self._held + text
-        for mark in self.MARKS:
-            text = text.replace(mark, "")
+        parts: list[tuple[bool, str]] = []
+        while found := [(text.find(mark), mark) for mark in self.MARKS if mark in text]:
+            at, mark = min(found)
+            self._add(parts, text[:at])
+            text = text[at + len(mark) :]
+            if self._has_marks and self._is_draft != self.MARKS[mark]:
+                self._is_draft = self.MARKS[mark]
+                self._at_start = True
         keep = 0 if last else max(_partial_tag_length(text, mark) for mark in self.MARKS)
         self._held = text[len(text) - keep :]
-        text = text[: len(text) - keep]
-        # Drop the blank lines a model leaves after its reasoning, before the answer starts.
-        if not self._started:
+        self._add(parts, text[: len(text) - keep])
+        return parts
+
+    def _add(self, parts: list[tuple[bool, str]], text: str) -> None:
+        if self._at_start:
+            # Drop the blank lines a model leaves after its reasoning or a mark.
             text = text.lstrip()
-            self._started = bool(text)
-        return text
+            if not text:
+                return
+            self._at_start = False
+            if self._is_draft in self._begun:
+                text = f"\n\n{text}"
+            self._begun.add(self._is_draft)
+        if text:
+            parts.append((self._is_draft, text))
 
 
 def _partial_tag_length(text: str, tag: str) -> int:
@@ -142,21 +205,7 @@ def step_label(tool_call: dict) -> str:
         return f"Comparing with version {_short(args.get('from_version'))}"
     if name == "propose_document":
         return f"Preparing a new document “{_short(args.get('title'))}”"
-    if name == "propose_roadmap":
-        return "Drafting the roadmap"
-    if name == "propose_edits":
-        return "Preparing the changes"
-    if name == "propose_post_details":
-        return "Writing suggestions for the post"
-    if name == "structure_paper":
-        return "Working out the structure of the text"
-    if name == "read_references":
-        return "Checking the references against your list"
-    if name == "suggest_searches":
-        return "Choosing words to search for"
-    if name == "ask_user":
-        return "Checking something with you first"
-    return "Looking something up"
+    return LONG_CALLS.get(name, "Looking something up")
 
 
 async def stream_chat(
@@ -169,15 +218,34 @@ async def stream_chat(
     cache: AnswerCache,
 ) -> AsyncIterator[str]:
     """
-    Runs the graph and turns it into server-sent events: text*, then actions and done (or error).
-    When the agent looks something up, a `step` event is sent for each lookup; any text written
-    before it was only the agent thinking aloud, so the panel drops it and the answer starts over.
+    Runs the graph and turns it into server-sent events: text* and draft*, then actions and done
+    (or error). `text` is what the assistant says in the chat. `draft` is text the user asked for,
+    with its `place`: "cursor" or "selection" in the open document, or "new" for a document still to
+    be made. When the agent looks something up, a `step` event is sent for each lookup; any text
+    written before it was only the agent thinking aloud, so the panel drops it and the answer starts
+    over. `writing` has the changes or topics of a proposal so far, while the model writes it.
     `done` carries the run id, which the panel sends back with 👍/👎 feedback, and the model that
     answered. If the model the user chose cannot answer, `error` says why (`problem`).
     Card answers are cached; every request is logged as one run record (without content).
     """
     run = RunRecord(path=f"card:{request.card}" if request.card else "agent")
     cache_key = AnswerCache.key(request) if AnswerCache.can_cache(request) else None
+    state = initial_state(request, max_document_chars)
+    # Where a draft goes, and whether the answer is all draft or all chat (None: marks say which).
+    is_draft: bool | None = None
+    if request.card:
+        place = card_place(state)
+        is_draft = place is not None
+    else:
+        place = "cursor" if can_insert(state) else "new"
+
+    def event_of(is_draft: bool, text: str) -> str:
+        return sse("draft", {"text": text, "place": place}) if is_draft else sse("text", {"text": text})
+
+    def live_calls() -> LiveCalls:
+        can_draft = roadmap_is_open(state) and state["document"].can_edit
+        return LiveCalls(can_edit=can_propose_edits(state), can_draft=can_draft)
+
     try:
         if cache_key and not request.fresh:
             cached = cache.get(cache_key)
@@ -186,14 +254,15 @@ async def stream_chat(
                 text, actions, run.model = cached
                 run.first_text()
                 run.outcome = "cache_hit"
-                yield sse("text", {"text": text})
+                yield event_of(bool(is_draft), text)
                 yield sse("actions", {"actions": actions})
                 yield _done(run)
                 return
 
-        think = ThinkFilter()
+        think, splitter, live = ThinkFilter(), AnswerSplitter(is_draft), live_calls()
         answer: list[str] = []
         actions: list[str] = []
+        cut_off = False
         title: str | None = None
         draft: dict | None = None
         edits: dict | None = None
@@ -206,9 +275,7 @@ async def stream_chat(
         try:
             async with asyncio.timeout(timeout_seconds):
                 async for mode, payload in graph.astream(
-                    initial_state(request, max_document_chars),
-                    config,
-                    stream_mode=["messages", "updates"],
+                    state, config, stream_mode=["messages", "updates"]
                 ):
                     if mode == "messages":
                         message, metadata = payload
@@ -216,21 +283,35 @@ async def stream_chat(
                         if isinstance(message, AIMessage) and (
                             metadata.get("langgraph_node") in ANSWER_NODES
                         ):
-                            text = think.feed(_chunk_text(message))
-                            if text:
+                            for part in splitter.feed(think.feed(_chunk_text(message))):
                                 run.first_text()
-                                answer.append(text)
-                                yield sse("text", {"text": text})
+                                answer.append(part[1])
+                                yield event_of(*part)
+                            chunks = getattr(message, "tool_call_chunks", None) or []
+                            for name, data in live.feed(chunks):
+                                if name == "step":
+                                    answer.clear()
+                                    think, splitter = ThinkFilter(), AnswerSplitter(is_draft)
+                                else:
+                                    run.first_text()
+                                yield sse(name, data)
                     elif mode == "updates":
                         reply = (payload.get("agent") or {}).get("messages", [None])[-1]
                         for tool_call in getattr(reply, "tool_calls", None) or []:
                             run.tool_calls += 1
+                            if tool_call["name"] == "propose_document":
+                                # From here on the answer is that document.
+                                is_draft, place = True, "new"
+                            if answer or tool_call["name"] not in live.announced:
+                                yield sse("step", {"text": step_label(tool_call)})
                             answer.clear()
-                            think = ThinkFilter()
-                            yield sse("step", {"text": step_label(tool_call)})
+                            think, splitter = ThinkFilter(), AnswerSplitter(is_draft)
+                        if reply is not None:
+                            live = live_calls()
                         update = payload.get("finalize")
                         if update:
                             actions = update.get("actions", [])
+                            cut_off = update.get("cut_off", False)
                             title = update.get("proposed_title")
                             draft = update.get("proposed_roadmap")
                             edits = update.get("proposed_edits")
@@ -242,16 +323,16 @@ async def stream_chat(
 
             # A proposal or question comes with its own words, in place of a written answer.
             shown = questions or structure or references or edits or searches or details or draft
-            tail = shown["note"] if shown else think.flush()
-            if tail:
+            tail = [(False, shown["note"])] if shown else splitter.feed(think.flush(), last=True)
+            for part in tail:
                 run.first_text()
-                answer.append(tail)
-                yield sse("text", {"text": tail})
+                answer.append(part[1])
+                yield event_of(*part)
             if not "".join(answer).strip():
                 run.outcome = "error"
                 yield sse("error", {"message": "The assistant gave no answer. Please ask again."})
                 return
-            if cache_key and "".join(answer).strip():
+            if cache_key and not cut_off:
                 cache.put(cache_key, "".join(answer), actions, run.model)
             run.outcome = "done"
             # `title`: the name the agent proposed for a new document (propose_document).
@@ -262,7 +343,9 @@ async def stream_chat(
             # `references`: the entries of its typed list of references (read_references).
             # `searches`: words to search for sources to cite, for the user to run (suggest_searches).
             # `questions`: what it needs to know first, with answers to click (ask_user).
+            # `cutOff`: the answer reached the model's length limit, so its end is missing.
             extras = {
+                "cutOff": cut_off,
                 "title": title,
                 "roadmap": draft and draft["roadmap"],
                 "edits": edits and edits["edits"],

@@ -1,3 +1,4 @@
+import re
 from collections.abc import Mapping
 from html import escape
 from typing import Literal
@@ -18,6 +19,7 @@ from app.graph.prompts import (
     BLOG_AGENT_PROMPT,
     BLOG_PROMPT,
     CHAT_INSERT_PROMPT,
+    CHAT_NEW_PROMPT,
     CHAT_PROMPT,
     CUT_OFF,
     EDIT_PROMPT,
@@ -54,6 +56,10 @@ from app.graph.tools import (
 from app.models import GROQ_MAX_CHARS, GROQ_MODELS, auto_order
 from app.resilience import AnswerInterrupted, ModelUnavailable
 from app.schemas import DocumentContext
+
+# Where text the user asked for goes: into the open document, at the cursor or in place of the
+# selection, or into a document still to be made.
+Place = Literal["cursor", "selection", "new"]
 
 # Rounds of tool calls the agent may make before it must answer with what it has.
 MAX_TOOL_ROUNDS = 5
@@ -134,6 +140,18 @@ def can_insert(state: AgentState) -> bool:
     return document is not None and document.can_edit and not roadmap_is_open(state)
 
 
+def card_place(state: AgentState) -> Place | None:
+    """Where the answer to a card goes when it is nothing but text to use; None for one to read."""
+    card = SKILL_CARDS[state["card"]]
+    if card.action == "create_document":
+        return "new"
+    if not can_insert(state):
+        return None
+    if card.action == "replace":
+        return "selection"
+    return "cursor" if card.at_cursor else None
+
+
 def can_propose_edits(state: AgentState) -> bool:
     """Whether the open document has text the agent can propose changes to. A new blog post is
     empty (a new PRD has its headings), and is drafted with proposals too. So is a paper or resume
@@ -195,7 +213,11 @@ def groq_messages(state: AgentState) -> list[AnyMessage]:
     said = [m for m in earlier if m.content and not isinstance(m, ToolMessage)]
     extra = ""
     if card is None:
-        extra = CHAT_PROMPT + (CHAT_INSERT_PROMPT if can_insert(state) else "")
+        extra = CHAT_PROMPT
+        if can_insert(state):
+            extra += CHAT_INSERT_PROMPT
+        elif state["document"] is None:
+            extra += CHAT_NEW_PROMPT
     question = card_instruction(state, card) if card else asked
     return [system_message(state, extra), *said[-GROQ_HISTORY:], question]
 
@@ -220,7 +242,11 @@ async def _changes_since_last_version(context: ToolContext, document: DocumentCo
     latest = versions[0]
     old = await version_text(context, document.id, latest["versionNumber"])
     changes = tagged_changes(
-        f"version {latest['versionNumber']}", "the current text", old, document.text
+        f"version {latest['versionNumber']}",
+        "the current text",
+        old,
+        document.text,
+        is_resume=document.type == "RESUME",
     )
     return f"Compared with {describe_version(latest)}.\n{changes}"
 
@@ -232,7 +258,7 @@ async def fetch_context(state: AgentState, config: RunnableConfig) -> dict:
     document = state["document"]
     try:
         if card.context == "discussions":
-            loaded = await load_threads(context, document.id)
+            loaded = await load_threads(context, document.id, is_resume=document.type == "RESUME")
         else:
             loaded = await _changes_since_last_version(context, document)
     except ToolUnavailable as error:
@@ -428,8 +454,11 @@ def proposed_title(messages: list[AnyMessage]) -> str | None:
 
 def finalize(state: AgentState) -> dict:
     """Chooses what is shown with the answer: a question, a proposal to accept, or buttons."""
+    answer = state["messages"][-1]
+    cut_off = answer.response_metadata.get("finish_reason") == "length"
     nothing = {
         "actions": [],
+        "cut_off": cut_off,
         "proposed_title": None,
         "proposed_roadmap": None,
         "proposed_edits": None,
@@ -469,15 +498,17 @@ def finalize(state: AgentState) -> dict:
         action = card.action
     elif title:
         action = "create_document"
+    elif FOR_DOCUMENT in re.sub(r"<think>.*?(</think>|$)", "", str(answer.content), flags=re.DOTALL):
+        # Most typed questions are only to be read; the model marks text for a document.
+        action = "insert" if can_edit else "create_document"
     else:
-        # Most typed questions are only to be read; the model marks text for the document.
-        action = "insert" if FOR_DOCUMENT in str(state["messages"][-1].content) else None
+        action = None
 
-    actions: list[str] = []
-    if action == "replace" and can_edit:
-        actions.append("replace")
-    if action in ("insert", "create_document") and can_edit:
-        actions.append("insert")
-    if action == "create_document":
-        actions.append("create_document")
+    is_offered = {
+        # In place of the selection, half an answer would lose the rest of the user's text.
+        "replace": can_edit and not cut_off,
+        "insert": can_edit,
+        "create_document": True,
+    }
+    actions = [action] if action and is_offered[action] else []
     return {**nothing, "actions": actions, "proposed_title": title}

@@ -6,7 +6,9 @@ import pytest
 from fastapi.testclient import TestClient
 from langchain_core.language_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, AIMessageChunk
+from langchain_core.outputs import ChatGenerationChunk
+from pydantic import ValidationError
 
 from app.cache import AnswerCache
 from app.config import Settings, get_settings
@@ -14,6 +16,7 @@ from app.graph.build import Models, build_graph
 from app.graph.prompts import PROMPT_VERSION
 from app.main import app, get_cache, get_graph, get_http
 from app.resilience import CircuitBreaker, guarded
+from app.schemas import ChatRequest
 
 TOKEN = "t" * 32
 HEADERS = {"X-Internal-Token": TOKEN}
@@ -95,6 +98,29 @@ def test_invalid_requests_are_rejected(client):
 
     for body in (no_document, unknown_card, no_selection):
         assert client.post("/chat", json=body, headers=HEADERS).status_code == 422
+
+
+def test_text_cut_in_the_middle_of_an_emoji_is_accepted():
+    half = "Ship it \ud83d"
+    paper = {"format": "IEEE", "sources": [half]}
+    request = ChatRequest.model_validate(
+        {
+            **QUESTION,
+            "messages": [{"role": "user", "content": half}],
+            "document": {**SUMMARISE["document"], "beforeCursor": half, "paper": paper},
+        }
+    )
+    assert request.messages[0].content == "Ship it "
+    assert request.document.before_cursor == "Ship it "
+    assert request.document.paper.sources == ["Ship it "]
+
+
+def test_a_settings_error_does_not_show_the_secrets(monkeypatch):
+    monkeypatch.delenv("AI_MODEL", raising=False)
+    with pytest.raises(ValidationError) as error:
+        Settings(nvidia_api_key="a-secret-key", ai_service_token=TOKEN, _env_file=None)
+    assert "ai_model" in str(error.value)
+    assert "a-secret-key" not in str(error.value)
 
 
 def test_chat_streams_the_answer_without_reasoning(client):
@@ -195,10 +221,75 @@ def test_agent_proposes_a_new_document_without_creating_it(client):
     parsed = events(client.post("/chat", json=body, headers=HEADERS))
 
     assert parsed[0] == ("step", {"text": "Preparing a new document “Launch plan”"})
-    assert "".join(data["text"] for name, data in parsed if name == "text") == content
+    assert ("draft", {"text": content, "place": "new"}) in parsed
     assert ("actions", {"actions": ["create_document"], "title": "Launch plan"}) in parsed
     # Nothing is written: the user creates the document with the button.
     assert express_calls == []
+
+
+def test_text_for_a_document_is_sent_apart_from_what_is_said(client):
+    answer = "An introduction.\n<for_document>\nWe launch in May.\n</for_document>"
+    for document, place, action in (
+        (SUMMARISE["document"], "cursor", "insert"),
+        (None, "new", "create_document"),
+    ):
+        app.dependency_overrides[get_graph] = lambda: fake_graph(answer)
+        response = client.post("/chat", json={**QUESTION, "document": document}, headers=HEADERS)
+        drafts = [data for name, data in events(response) if name == "draft"]
+        assert texts(response).strip() == "An introduction."
+        assert "".join(data["text"] for data in drafts).strip() == "We launch in May."
+        assert {data["place"] for data in drafts} == {place}
+        assert ("actions", {"actions": [action]}) in events(response)
+
+
+def test_a_rewrite_that_was_cut_off_cannot_replace_the_selection(client):
+    text = "We launch in May. Tom writes the notes."
+    body = {**SUMMARISE, "card": "shorter"}
+    body["document"] = {**SUMMARISE["document"], "text": text, "selection": text}
+    cut = AIMessage("We launch in", response_metadata={"finish_reason": "length"})
+    graph = fake_graph(cut, "We launch in May.", model=WholeReplies)
+    app.dependency_overrides[get_graph] = lambda: graph
+
+    first = events(client.post("/chat", json=body, headers=HEADERS))
+    assert first[0] == ("draft", {"text": "We launch in", "place": "selection"})
+    assert first[1] == ("actions", {"actions": [], "cutOff": True})
+
+    # It is not kept for the next time either. The whole one is, and comes back the same way.
+    for _ in range(2):
+        parsed = events(client.post("/chat", json=body, headers=HEADERS))
+        assert parsed[0] == ("draft", {"text": "We launch in May.", "place": "selection"})
+        assert parsed[1] == ("actions", {"actions": ["replace"]})
+
+
+class StreamedCall(GenericFakeChatModel):
+    """Streams the arguments of a tool call in small pieces, as a model writes them."""
+
+    async def _astream(self, messages, stop=None, run_manager=None, **kwargs):
+        [call] = next(self.messages).tool_calls
+        args = json.dumps(call["args"])
+        for start in range(0, len(args), 50):
+            known = {"id": call["id"], "name": call["name"]} if start == 0 else {"id": None, "name": None}
+            piece = {**known, "index": 0, "args": args[start : start + 50], "type": "tool_call_chunk"}
+            yield ChatGenerationChunk(message=AIMessageChunk("", tool_call_chunks=[piece]))
+
+
+def test_changes_are_shown_while_they_are_written(client):
+    edits = [
+        {"action": "replace", "block": 1, "text": ("We launch in May. " * 20).strip()},
+        {"action": "insert_after", "block": 2, "text": ("Tom writes the notes. " * 20).strip()},
+    ]
+    args = {"summary": "A draft.", "edits": edits}
+    propose = AIMessage("", tool_calls=[{"name": "propose_edits", "args": args, "id": "c1"}])
+    app.dependency_overrides[get_graph] = lambda: fake_graph(propose, model=StreamedCall)
+    document = {"id": "doc-1", "title": "T", "text": "Goals\n\nPlan", "blocks": [0, 2], "canEdit": True}
+    parsed = events(client.post("/chat", json={**QUESTION, "document": document}, headers=HEADERS))
+
+    # One step only: it is not announced again once the call is complete.
+    assert [name for name, _ in parsed if name != "writing"] == ["step", "text", "actions", "done"]
+    assert parsed[0] == ("step", {"text": "Preparing the changes"})
+    first = parsed[1][1]
+    assert first["from"] == 0 and edits[0]["text"].startswith(first["edits"][0]["text"])
+    assert parsed[-2] == ("actions", {"actions": [], "edits": edits})
 
 
 def test_agent_drafts_a_roadmap_after_fixing_a_refused_one(client):

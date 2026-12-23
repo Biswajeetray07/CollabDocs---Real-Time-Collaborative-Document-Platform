@@ -757,6 +757,60 @@
   .edit-buttons button:hover {
     background-color: var(--color-surface-soft);
   }
+
+  /* Text the assistant writes for the document, where it will go. */
+  .edit-draft {
+    margin-block: 0.5rem;
+    white-space: normal;
+  }
+  .edit-draft-text {
+    padding: 0.25rem 0.5rem;
+    border-left: 3px solid var(--color-green-line);
+    border-radius: var(--radius-chip);
+    background-color: var(--color-green-wash);
+    pointer-events: none;
+  }
+  .edit-draft-text > * + * {
+    margin-top: 0.75em;
+  }
+  .edit-draft-text > :first-child {
+    margin-top: 0;
+  }
+  /* A few words go on in the line they are in. */
+  .edit-draft.is-inline,
+  .edit-draft.is-inline .edit-draft-text {
+    display: inline;
+  }
+  .edit-draft.is-inline .edit-draft-text {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    color: var(--color-green-deep);
+  }
+  .edit-draft-bar {
+    display: inline-block;
+    width: 2px;
+    height: 1.1em;
+    margin-left: 2px;
+    vertical-align: text-bottom;
+    background-color: var(--color-green-deep);
+    animation: edit-draft-blink 1s steps(2, jump-none) infinite;
+  }
+  @keyframes edit-draft-blink {
+    to {
+      opacity: 0;
+    }
+  }
+  /* Clear of the bars at the top and bottom of the page. */
+  .edit-draft,
+  .edit-draft > *,
+  .edit-controls {
+    scroll-margin-block: 8rem 3rem;
+  }
+  /* An empty line shows the draft in place of its hint. */
+  .doc-prose :is(p, .entry-title):has(> .edit-draft)::before {
+    content: none !important;
+  }
 }
 
 /*

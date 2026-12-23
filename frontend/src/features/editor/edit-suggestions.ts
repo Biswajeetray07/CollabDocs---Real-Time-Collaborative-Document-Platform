@@ -13,6 +13,7 @@ import { ySyncPluginKey } from '@tiptap/y-tiptap'
 import { markdownToHtml } from '@/features/assistant/markdown'
 import { parseRequirementLabel } from '@/features/prd/requirements'
 import { ENTRY_NODE, parseEntryLine, readEntry } from '@/features/resume/entries'
+import { keepEndInView } from './keep-end-in-view'
 import { wordChanges, type WordChange } from './word-changes'
 
 /*
@@ -22,6 +23,8 @@ import { wordChanges, type WordChange } from './word-changes'
  *
  * A change is only ever made to the text the assistant saw: once someone edits that block, its
  * suggestion is dropped as outdated.
+ *
+ * While the assistant is still writing them they are shown too, without buttons.
  */
 
 /** A block of the document as the assistant saw it. */
@@ -61,11 +64,13 @@ interface Suggestion {
 interface SuggestionsState {
   suggestions: readonly Suggestion[]
   report: Report
+  /** Still being written: nothing to decide yet. */
+  writing: boolean
   decorations: DecorationSet
 }
 
 type SuggestionsMeta =
-  | { type: 'show'; suggestions: Suggestion[]; report: Report }
+  | { type: 'show'; suggestions: Suggestion[]; report: Report; writing: boolean }
   | { type: 'remove'; ids: ReadonlySet<string> }
 
 const suggestionsKey = new PluginKey<SuggestionsState>('edit-suggestions')
@@ -88,7 +93,7 @@ const isBlank = (node: ProseMirrorNode) =>
 
 // ── From the assistant's words to places in the document ────────────────────
 
-function parseBlocks(schema: Schema, markdown: string): ProseMirrorNode[] {
+export function parseBlocks(schema: Schema, markdown: string): ProseMirrorNode[] {
   const entries = ENTRY_NODE in schema.nodes
   const html = new window.DOMParser().parseFromString(markdownToHtml(markdown, { entries }), 'text/html')
   const blocks: ProseMirrorNode[] = []
@@ -240,7 +245,7 @@ interface Moved {
  * Where things are after a transaction. A change from the shared document (someone else's, or
  * undo) replaces the whole text in one step, so there the part that really differs is worked out.
  */
-function movedBy(tr: Transaction, before: ProseMirrorNode, after: ProseMirrorNode): Moved {
+export function movedBy(tr: Transaction, before: ProseMirrorNode, after: ProseMirrorNode): Moved {
   if (tr.getMeta(ySyncPluginKey) === undefined) {
     return {
       place: (pos, before) => tr.mapping.map(pos, before ? -1 : 1),
@@ -421,7 +426,7 @@ function applySuggestions(state: EditorState, suggestions: readonly Suggestion[]
 
 function decide(view: EditorView, accept: boolean, id?: string) {
   const value = suggestionsKey.getState(view.state)
-  if (!value || (accept && !view.editable)) return
+  if (!value || value.writing || (accept && !view.editable)) return
   const chosen = value.suggestions.filter((suggestion) => id === undefined || suggestion.id === id)
   if (chosen.length === 0) return
   const tr = accept ? applySuggestions(view.state, chosen) : view.state.tr
@@ -439,32 +444,50 @@ function added(view: EditorView, tag: 'span' | 'div', content: Fragment): HTMLEl
   return element
 }
 
-/** What comes in (if it isn't shown word by word), and the two buttons. */
-function controls(view: EditorView, id: string, nodes: readonly ProseMirrorNode[]): HTMLElement {
+/** The two buttons under something you decide on; `onDecide` gets true for the first. */
+export function decisionButtons(labels: [string, string], onDecide: (yes: boolean) => void): HTMLElement {
+  const buttons = document.createElement('div')
+  buttons.className = 'edit-buttons'
+  labels.forEach((label, index) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = label
+    // Keeps the caret where it was.
+    button.addEventListener('mousedown', (event) => event.preventDefault())
+    button.addEventListener('click', () => onDecide(index === 0))
+    buttons.append(button)
+  })
+  return buttons
+}
+
+/** What comes in (if it isn't shown word by word), and the two buttons once it is all there. */
+function controls(
+  view: EditorView,
+  id: string,
+  nodes: readonly ProseMirrorNode[],
+  writing: boolean,
+): HTMLElement {
   const element = document.createElement('div')
   element.className = 'edit-controls'
   if (nodes.length) element.append(added(view, 'div', Fragment.from(nodes)))
-  const buttons = document.createElement('div')
-  buttons.className = 'edit-buttons'
-  for (const accept of [true, false]) {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.textContent = accept ? 'Accept' : 'Reject'
-    // Keeps the caret where it was.
-    button.addEventListener('mousedown', (event) => event.preventDefault())
-    button.addEventListener('click', () => decide(view, accept, id))
-    buttons.append(button)
+  if (!writing) {
+    element.append(decisionButtons(['Accept', 'Reject'], (accept) => decide(view, accept, id)))
   }
-  element.append(buttons)
   return element
 }
 
-function decorate(doc: ProseMirrorNode, suggestions: readonly Suggestion[]): DecorationSet {
+function decorate(
+  doc: ProseMirrorNode,
+  suggestions: readonly Suggestion[],
+  writing: boolean,
+): DecorationSet {
   const decorations: Decoration[] = []
   // The page keeps a drawn widget while its key is the same; its own clicks stay its own.
   const options = { stopEvent: () => true, ignoreSelection: true }
 
   for (const { id, order, from, to, original, nodes, words } of suggestions) {
+    // Drawn anew as it grows.
+    const key = writing ? `${id}:writing:${Fragment.from(nodes).size}` : id
     if (original) {
       // A list item that is reworded: only its own line, not what is nested under it.
       const line = nodes.length > 0 && isListItem(original) ? original.firstChild : null
@@ -479,7 +502,7 @@ function decorate(doc: ProseMirrorNode, suggestions: readonly Suggestion[]): Dec
             decorations.push(
               Decoration.widget(end, (view) => added(view, 'span', change.content), {
                 ...options,
-                key: `${id}:${index}`,
+                key: `${key}:${index}`,
               }),
             )
           }
@@ -491,9 +514,9 @@ function decorate(doc: ProseMirrorNode, suggestions: readonly Suggestion[]): Dec
     }
     const whole = words ? nodes.slice(1) : nodes
     decorations.push(
-      Decoration.widget(to, (view) => controls(view, id, whole), {
+      Decoration.widget(to, (view) => controls(view, id, whole, writing), {
         ...options,
-        key: id,
+        key,
         // Beside its own block, before anything that is to be added after it.
         side: original ? -1 : order + 1,
       }),
@@ -506,12 +529,18 @@ function suggestionsPlugin() {
   return new Plugin<SuggestionsState>({
     key: suggestionsKey,
     state: {
-      init: () => ({ suggestions: [], report: () => undefined, decorations: DecorationSet.empty }),
+      init: () => ({
+        suggestions: [],
+        report: () => undefined,
+        writing: false,
+        decorations: DecorationSet.empty,
+      }),
       apply(tr, value, oldState, newState) {
         const meta = tr.getMeta(suggestionsKey) as SuggestionsMeta | undefined
         if (meta?.type === 'show') {
-          const { suggestions, report } = meta
-          return { suggestions, report, decorations: decorate(newState.doc, suggestions) }
+          const { suggestions, report, writing } = meta
+          const decorations = decorate(newState.doc, suggestions, writing)
+          return { suggestions, report, writing, decorations }
         }
         if (value.suggestions.length === 0 || (!meta && !tr.docChanged)) return value
 
@@ -524,7 +553,8 @@ function suggestionsPlugin() {
             .map((suggestion) => follow(newState.doc, suggestion, moved, accepted))
             .filter((suggestion) => suggestion !== null)
         }
-        return { ...value, suggestions, decorations: decorate(newState.doc, suggestions) }
+        const decorations = decorate(newState.doc, suggestions, value.writing)
+        return { ...value, suggestions, decorations }
       },
     },
     props: { decorations: (state) => suggestionsKey.getState(state)?.decorations },
@@ -549,31 +579,56 @@ export const EditSuggestions = Extension.create({
 // ── For the assistant and the review bar ────────────────────────────────────
 
 /** Marks the changes in the document, in place of any still waiting there. */
-function showEdits(editor: Editor, edits: readonly ProposedEdit[], report: Report): void {
+function showEdits(
+  editor: Editor,
+  edits: readonly ProposedEdit[],
+  report: Report,
+  writing = false,
+): void {
   const { state, view } = editor
-  const waiting = suggestionsKey.getState(state)
+  const before = suggestionsKey.getState(state)
   const shown = new Set(edits.map((edit) => edit.id))
-  for (const { id } of waiting?.suggestions ?? []) {
-    if (!shown.has(id)) waiting?.report(id, 'replaced')
+  for (const { id } of before?.suggestions ?? []) {
+    if (!shown.has(id)) before?.report(id, 'replaced')
   }
 
   const suggestions: Suggestion[] = []
   edits.forEach((edit, order) => {
     const suggestion = toSuggestion(state.doc, edit, order)
-    if (suggestion) suggestions.push(suggestion)
+    // Word by word, all that is still to be written would look removed.
+    if (suggestion) suggestions.push(writing ? { ...suggestion, words: null } : suggestion)
     else report(edit.id, 'outdated')
   })
-  const meta: SuggestionsMeta = { type: 'show', suggestions, report }
+  const meta: SuggestionsMeta = { type: 'show', suggestions, report, writing }
   view.dispatch(state.tr.setMeta(suggestionsKey, meta))
 }
 
+/** Shows the changes written so far; `showEdits` takes over once they are complete. */
+function showWriting(editor: Editor, edits: readonly ProposedEdit[]): void {
+  const written = edits.filter(({ action, text }) => action === 'delete' || text)
+  keepEndInView(
+    () => [...editor.view.dom.querySelectorAll('.edit-controls')].at(-1),
+    () => showEdits(editor, written, () => undefined, true),
+  )
+}
+
+/** Takes back what `showWriting` shows. */
+function clearWriting(editor: Editor): void {
+  if (suggestionsKey.getState(editor.state)?.writing) showEdits(editor, [], () => undefined)
+}
+
+/** The changes you can decide on now. */
+function waiting(state: EditorState): readonly Suggestion[] {
+  const value = suggestionsKey.getState(state)
+  return value && !value.writing ? value.suggestions : []
+}
+
 export function waitingEdits(state: EditorState): number {
-  return suggestionsKey.getState(state)?.suggestions.length ?? 0
+  return waiting(state).length
 }
 
 function isWaiting(editor: Editor, id: string): boolean {
-  const value = suggestionsKey.getState(editor.state)
-  return value?.suggestions.some((suggestion) => suggestion.id === id) ?? false
+  return waiting(editor.state).some((suggestion) => suggestion.id === id)
 }
 
 export function decideAll(editor: Editor, accept: boolean): void {
@@ -585,5 +640,12 @@ export function scrollToEdits(editor: Editor): void {
 }
 
 /** What the assistant panel uses, handed over by the open editor (assistant/editor-bridge.ts). */
-export const editReview = { show: showEdits, isWaiting, decideAll, scrollTo: scrollToEdits }
+export const editReview = {
+  show: showEdits,
+  isWaiting,
+  decideAll,
+  scrollTo: scrollToEdits,
+  showWriting,
+  clearWriting,
+}
 export type EditReview = typeof editReview

@@ -2,7 +2,8 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import type { Editor, JSONContent } from '@tiptap/react'
 import type { DocumentType } from '@/features/documents/types'
 // Types only: the board and the page layout load this file too, without the text editor.
-import type { EditOutcome, EditReview } from '@/features/editor/edit-suggestions'
+import type { DraftOutcome, DraftPreview, EditorDrafts } from '@/features/editor/draft-preview'
+import type { EditOutcome, EditReview, ProposedEdit } from '@/features/editor/edit-suggestions'
 import { CITATION_NODE, citeText, readCites } from '@/features/paper/cites'
 import { EQUATION_NODE, isMath } from '@/features/paper/math'
 import type { StructureChange } from '@/features/paper/structure'
@@ -27,6 +28,8 @@ interface EditorRegistration {
   editor: Editor
   /** Marks proposed changes in the text for review. */
   review: EditReview
+  /** Shows text for the document while it is written, and puts it in. */
+  drafts: EditorDrafts
   canEdit: boolean
 }
 
@@ -128,10 +131,15 @@ export function registerAssistantBoard(board: Omit<BoardRegistration, 'type'>): 
   }
 }
 
+/** Editors you have put the cursor in; in others it is only at the start because nothing moved it. */
+const withCursor = new WeakSet<Editor>()
+
 /** Called by the live editor; returns the function that disconnects it. */
 export function registerAssistantEditor(editor: Omit<EditorRegistration, 'type'>): () => void {
   const registration: EditorRegistration = { type: 'DOCUMENT', ...editor }
   current = registration
+  const noteCursor = () => void withCursor.add(registration.editor)
+  registration.editor.on('focus', noteCursor)
   registration.editor.on('selectionUpdate', update)
   update()
 
@@ -145,6 +153,7 @@ export function registerAssistantEditor(editor: Omit<EditorRegistration, 'type'>
     }
   }
   return () => {
+    registration.editor.off('focus', noteCursor)
     registration.editor.off('selectionUpdate', update)
     if (current === registration) {
       current = null
@@ -244,35 +253,68 @@ function editable(documentId: string): EditorRegistration | 'closed' | 'read-onl
   return current
 }
 
-/** Puts the answer at the cursor (after the selection, if there is one). */
-export function insertAnswer(documentId: string, markdown: string): EditResult {
+/**
+ * Where an answer goes: the text that was selected when the question was asked, if it is still
+ * there; without one the cursor (after the selection), or the end if you never put it anywhere.
+ */
+function placeIn({ state }: Editor, replace: ReplaceTarget | null, hasCursor: boolean) {
+  const { doc, selection } = state
+  if (replace) {
+    const { from, to, text } = replace
+    return to <= doc.content.size && textIn(doc, from, to) === text ? { from, to } : null
+  }
+  let at = doc.content.size
+  if (hasCursor) {
+    const { $to } = selection
+    const { type, content } = $to.parent
+    // At the end of a heading, the text goes below it.
+    const isBelow = type.name === 'heading' && content.size > 0 && $to.parentOffset === content.size
+    at = isBelow ? $to.after() : $to.pos
+  } else if (doc.lastChild?.type.name === 'paragraph' && doc.lastChild.content.size === 0) {
+    // In the empty line at the end.
+    at -= 1
+  }
+  return { from: at, to: at }
+}
+
+/** Puts an answer into the document, at the cursor or in place of the selected text. */
+export function insertAnswer(
+  documentId: string,
+  markdown: string,
+  replace: ReplaceTarget | null = null,
+): EditResult {
   const target = editable(documentId)
   if (typeof target === 'string') return target
-  const at = target.editor.state.selection.to
-  target.editor.chain().focus().insertContentAt(at, answerHtml(target.editor, markdown)).run()
+  const { editor, drafts } = target
+  const place = placeIn(editor, replace, withCursor.has(editor))
+  if (!place) return 'changed'
+  drafts.insert(editor, place, markdown)
   return 'done'
 }
 
-/** Replaces the text that was selected when the question was asked, if it is still there. */
-export function replaceSelection(replace: ReplaceTarget, markdown: string): EditResult {
-  const target = editable(replace.documentId)
-  if (typeof target === 'string') return target
-  const { doc } = target.editor.state
-  if (
-    replace.to > doc.content.size ||
-    textIn(doc, replace.from, replace.to) !== replace.text
-  ) {
-    return 'changed'
+/** Shows an answer where it will go while it is written; null if it can't go in there now. */
+export function startDraft(
+  documentId: string,
+  replace: ReplaceTarget | null,
+  onEnd: (outcome: DraftOutcome) => void,
+): DraftPreview | null {
+  const target = editable(documentId)
+  if (typeof target === 'string') return null
+  const { editor, drafts } = target
+  const place = placeIn(editor, replace, withCursor.has(editor))
+  return place && drafts.show(editor, place, onEnd)
+}
+
+/** Shows changes in the document while they are written: you can decide once they are complete. */
+export function showWriting(documentId: string, edits: readonly ProposedEdit[]): void {
+  const target = editable(documentId)
+  if (typeof target !== 'string') target.review.showWriting(target.editor, edits)
+}
+
+export function clearWriting(documentId: string): void {
+  if (current?.type === 'DOCUMENT' && current.documentId === documentId) {
+    current.review.clearWriting(current.editor)
   }
-  target.editor
-    .chain()
-    .focus()
-    .insertContentAt(
-      { from: replace.from, to: replace.to },
-      answerHtml(target.editor, markdown),
-    )
-    .run()
-  return 'done'
 }
 
 /** Marks the changes still undecided in the document they are for, and scrolls to the first. */

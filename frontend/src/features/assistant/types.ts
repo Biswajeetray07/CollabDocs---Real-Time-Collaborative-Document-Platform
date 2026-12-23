@@ -116,6 +116,23 @@ export interface AnswerEdit extends ProposedEdit {
   state: 'pending' | EditOutcome
 }
 
+/** Text you asked for, apart from what the assistant says about it. */
+export interface AnswerDraft {
+  text: string
+  /** Where it goes: into the open document, in place of the selection, or into a new document. */
+  place: 'cursor' | 'selection' | 'new'
+  /** It is shown there now, for you to keep or discard. */
+  inDocument: boolean
+  /** What you did with it. */
+  outcome?: 'kept' | 'discarded'
+}
+
+/** A proposal so far, while the assistant is still writing it. */
+export interface AnswerWriting {
+  edits?: EditProposal[]
+  roadmap?: RoadmapProposal
+}
+
 /** Something the AI needs to know first, with answers to click. */
 export interface AssistantQuestion {
   question: string
@@ -146,10 +163,14 @@ export type Rating = 'up' | 'down'
 /** Server-sent events of the stream. */
 export type AssistantEvent =
   | { type: 'text'; text: string }
-  /** The agent is looking something up; text sent before it was a draft and is dropped. */
+  /** The next piece of text you asked for. */
+  | { type: 'draft'; text: string; place: AnswerDraft['place'] }
+  /** The agent is looking something up; what it wrote before was thinking aloud and is dropped. */
   | { type: 'step'; text: string }
+  /** A proposal so far: `edits` are those from number `from` on, `roadmap` is all of it. */
+  | { type: 'writing'; from?: number; edits?: EditProposal[]; roadmap?: RoadmapProposal }
   /**
-   * `title`: the name proposed for a new document. `roadmap`: topics drafted for the open one.
+   * `cutOff`: the end of the answer is missing. `title`: the name proposed for a new document. `roadmap`: topics drafted for the open one.
    * `edits`: changes to the open document to accept or reject. `details`: titles, a summary or tags
    * for the open blog post. `structure`: for the text of the open paper. `references`: those typed
    * in it. `searches`: for sources it could cite. `questions`: asked before going on.
@@ -157,6 +178,7 @@ export type AssistantEvent =
   | {
       type: 'actions'
       actions: AnswerAction[]
+      cutOff?: boolean
       title?: string
       roadmap?: RoadmapProposal
       edits?: EditProposal[]
@@ -203,7 +225,12 @@ export type AssistantMessage =
   | {
       id: string
       role: 'assistant'
+      /** What the assistant says in the chat. */
       content: string
+      draft?: AnswerDraft
+      writing?: AnswerWriting
+      /** It reached its length limit, so its end is missing. */
+      cutOff?: boolean
       /** What the agent looked up on the way, e.g. "Searching the workspace for …". */
       steps: string[]
       status: AnswerStatus

@@ -139,13 +139,13 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
   )
 
   // Follow the answer as it streams in, unless you scrolled up to read something.
-  const lastContent = messages.at(-1)?.content
+  const lastMessage = messages.at(-1)
   useEffect(() => {
     const log = logRef.current
     if (log && log.scrollHeight - log.scrollTop - log.clientHeight < 120) {
       log.scrollTop = log.scrollHeight
     }
-  }, [messages.length, lastContent])
+  }, [messages.length, lastMessage])
 
   // Another chat, or back from the history: start at its latest message.
   useEffect(() => {
@@ -319,6 +319,7 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
               onAskAuto={() => chat.regenerate(capture(), 'auto')}
               onRate={(rating) => chat.rate(message.id, rating)}
               onShowEdits={() => chat.showEdits(message.id)}
+              onDraft={(action) => chat.handleDraft(message.id, action)}
               onAnswer={(answer) => send({ text: answer })}
             />
           ))

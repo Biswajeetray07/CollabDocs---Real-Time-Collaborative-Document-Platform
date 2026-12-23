@@ -652,6 +652,34 @@ def test_compare_versions_shows_removed_and_added_lines():
     assert "We launch soon." in between
 
 
+def test_contact_details_in_stored_resumes_are_hidden():
+    contact = "anna@example.com | +1 555 010 1234 | https://example.com/anna"
+
+    def express(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/search"):
+            data = {"documents": [{"id": DOC_ID, "name": "CV", "type": "RESUME", "snippet": contact}]}
+        elif path.endswith("/threads"):
+            data = {"threads": [{"quote": contact, "content": "Is this right?"}]}
+        elif path.endswith("/content") or "/versions/" in path:
+            data = {"content": {"type": "doc", "content": [paragraph(contact), paragraph("2019 - 2024")]}}
+        else:
+            data = {"name": "CV", "type": "RESUME"}
+        return httpx.Response(200, json={"data": data})
+
+    for tool, args in (
+        (search_workspace, {"query": "anna"}),
+        (read_document, {"document_id": DOC_ID}),
+        (list_comment_threads, {"document_id": DOC_ID}),
+    ):
+        assert "[email] | [phone] | [link]" in run_tool(tool, args, express)
+
+    # The open resume comes with its details hidden: that is no change.
+    text = "[email 1] | [phone 1] | [link 1]\n\n2019 - 2024"
+    resume = DocumentContext(id=DOC_ID, title="CV", type="RESUME", text=text)
+    assert "No changes." in run_tool(compare_versions, {"from_version": 1}, express, document=resume)
+
+
 def test_changes_skip_blank_lines_and_headers():
     diff = changes_between("# Plan\n\nOld line\n\nSame", "# Plan\n\nNew line\n\nSame")
     assert diff.splitlines() == ["…", "-Old line", "+New line"]

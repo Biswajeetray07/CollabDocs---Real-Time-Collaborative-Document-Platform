@@ -1,6 +1,6 @@
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.alias_generators import to_camel
 
 from app.graph.prompts import SKILL_CARDS, Tone
@@ -11,6 +11,15 @@ class CamelModel(BaseModel):
     """Accepts the camelCase JSON the Express backend sends."""
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def drop_half_characters(cls, value: Any) -> Any:
+        """Text the browser cut to a length can begin or end with half an emoji, which is no valid
+        text and would have the whole request refused."""
+        if isinstance(value, list):
+            return [cls.drop_half_characters(item) for item in value]
+        return value.encode("utf-8", "ignore").decode() if isinstance(value, str) else value
 
 
 class ChatMessage(CamelModel):

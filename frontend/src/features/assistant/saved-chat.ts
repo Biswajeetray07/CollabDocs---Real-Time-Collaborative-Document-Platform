@@ -39,6 +39,8 @@ export function toSaved(messages: AssistantMessage[]): AssistantMessage[] {
       ...message,
       // Nobody will be waiting for the rest of it.
       status: message.status === 'streaming' ? 'stopped' : message.status,
+      draft: message.draft && { ...message.draft, inDocument: false },
+      writing: undefined,
       edits: message.edits?.map((edit) => ({ ...edit, block: null })),
       replaceTarget: null,
       structure: undefined,

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import {
   CheckIcon,
@@ -17,16 +17,12 @@ import { useToast } from '@/components/ui/toast-context'
 import { useOptionalDocumentActions } from '@/features/documents/document-actions-context'
 import { documentUrl } from '@/features/documents/paths'
 import type { DocumentType } from '@/features/documents/types'
-import {
-  addToBoard,
-  decideInDocument,
-  insertAnswer,
-  replaceSelection,
-  type EditResult,
-} from '../editor-bridge'
+import type { DraftAction } from '../chat-store'
+import { addToBoard, decideInDocument, insertAnswer, type EditResult } from '../editor-bridge'
 import { models } from '../model-choice'
 import type { AssistantMessage, Rating } from '../types'
 import { CreateDocumentForm } from './create-document-form'
+import { DraftCard } from './draft-card'
 import { EditsCard } from './edits-card'
 import { MarkdownView } from './markdown-view'
 import { PostDetailsCard } from './post-details-card'
@@ -50,6 +46,23 @@ const addLabels: Partial<Record<DocumentType, string>> = {
   RESUME: 'Add to resume',
 }
 
+const SLOW_AFTER_MS = 10_000
+
+/** Appears when nothing has come for a while: a long draft may only be shown once it is complete. */
+function SlowHint() {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), SLOW_AFTER_MS)
+    return () => window.clearTimeout(timer)
+  }, [])
+  if (!slow) return null
+  return (
+    <p role="status" className="text-caption text-ink-muted">
+      Still working. A long draft can take a minute or two.
+    </p>
+  )
+}
+
 interface AssistantMessageViewProps {
   message: AssistantMessage
   workspaceId: string
@@ -61,6 +74,8 @@ interface AssistantMessageViewProps {
   onRate: (rating: Rating) => void
   /** Marks the answer's changes in the document. */
   onShowEdits: () => EditResult
+  /** Keeps, discards, shows or inserts the text the answer has for a document. */
+  onDraft: (action: DraftAction) => EditResult
   /** Sends the answer to the assistant's question. */
   onAnswer: (text: string) => void
 }
@@ -73,6 +88,7 @@ export function AssistantMessageView({
   onAskAuto,
   onRate,
   onShowEdits,
+  onDraft,
   onAnswer,
 }: AssistantMessageViewProps) {
   const toast = useToast()
@@ -100,12 +116,29 @@ export function AssistantMessageView({
     )
   }
 
-  const { content, steps, status, actions, documentId, replaceTarget, roadmap, edits } = message
+  const { content, draft, writing, steps, status, actions, documentId, edits } = message
+  const roadmap = message.roadmap ?? writing?.roadmap
   const finished = status === 'done' || status === 'stopped'
   // Once you have gone on, an old question is only read.
   const asking = finished && isLast ? message.questions : undefined
   // Still looking things up: the latest step is the one in progress.
-  const lookingUp = status === 'streaming' && !content && steps.length > 0
+  const lookingUp = status === 'streaming' && !content && !draft && steps.length > 0
+  const isWaiting = status === 'streaming' && !content && !draft && !writing
+
+  // What the buttons are about: the text you asked for, not what was said beside it.
+  const result = draft?.text ?? content
+  const isForNewDocument = draft ? draft.place === 'new' : actions.includes('create_document')
+
+  // Half a rewrite must not take the place of the whole text.
+  const canReplace = message.replaceTarget && actions.includes('replace')
+  let insertLabel: string | undefined
+  if (documentId && draft?.place === 'cursor') insertLabel = 'Insert'
+  if (documentId && draft?.place === 'selection' && canReplace) insertLabel = 'Replace selection'
+
+  function handleDraft(action: DraftAction) {
+    const outcome = onDraft(action)
+    if (outcome !== 'done') toast.error(...editProblems[outcome])
+  }
 
   function report(result: EditResult, success: string) {
     if (result === 'done') toast.success(success)
@@ -145,13 +178,28 @@ export function AssistantMessageView({
         ) : content ? (
           <MarkdownView source={content} />
         ) : (
-          status === 'streaming' &&
+          isWaiting &&
           !lookingUp && (
             <p className="flex items-center gap-2 text-small text-ink-faint">
               <Spinner className="size-3.5" />
               Thinking…
             </p>
           )
+        )}
+        {isWaiting && <SlowHint />}
+
+        {draft && (
+          <DraftCard
+            draft={draft}
+            writing={status === 'streaming'}
+            insertLabel={insertLabel}
+            onUse={handleDraft}
+          />
+        )}
+        {writing?.edits && (
+          <p className="text-small text-ink-muted">
+            Writing in your document… You can accept or reject it once it is complete.
+          </p>
         )}
 
         {roadmap && <RoadmapOutline roadmap={roadmap} />}
@@ -207,6 +255,14 @@ export function AssistantMessageView({
           />
         )}
 
+        {message.cutOff && (
+          <p className="text-caption text-ink-muted">
+            This reached its length limit, so its end is missing.
+            {draft?.place === 'selection'
+              ? ' It can’t replace your text: select a shorter part and ask again.'
+              : ' Ask for the rest, or for something shorter.'}
+          </p>
+        )}
         {status === 'stopped' && <p className="text-caption text-ink-faint">Stopped.</p>}
         {status === 'error' && (
           <p role="alert" className="text-small text-coral-deep">
@@ -221,16 +277,8 @@ export function AssistantMessageView({
                 Ask again with Auto
               </Button>
             )}
-            {finished && content && actions.includes('replace') && replaceTarget && (
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => report(replaceSelection(replaceTarget, content), 'Selection replaced')}
-              >
-                Replace selection
-              </Button>
-            )}
-            {finished && content && actions.includes('insert') && documentId && (
+            {/* A summary or list of tasks: to read, but it can go in too. */}
+            {finished && content && !draft && actions.includes('insert') && documentId && (
               <Button
                 size="sm"
                 variant="secondary"
@@ -264,8 +312,8 @@ export function AssistantMessageView({
               </Link>
             ) : (
               finished &&
-              content &&
-              actions.includes('create_document') &&
+              result &&
+              isForNewDocument &&
               canCreate && (
                 <Button
                   size="sm"
@@ -278,12 +326,12 @@ export function AssistantMessageView({
                 </Button>
               )
             )}
-            {content && (
+            {result && (
               <IconButton
                 label="Copy"
                 size="sm"
                 onClick={() =>
-                  void navigator.clipboard.writeText(content).then(
+                  void navigator.clipboard.writeText(result).then(
                     () => toast.success('Copied'),
                     () => toast.error("Couldn't copy", 'Select the text and copy it instead.'),
                   )
@@ -327,10 +375,10 @@ export function AssistantMessageView({
           </div>
         )}
 
-        {creating && !created && finished && content && (
+        {creating && !created && finished && result && (
           <CreateDocumentForm
             workspaceId={workspaceId}
-            markdown={content}
+            markdown={result}
             proposedTitle={message.proposedTitle}
             onCancel={() => setCreating(false)}
             onCreated={(document) => {

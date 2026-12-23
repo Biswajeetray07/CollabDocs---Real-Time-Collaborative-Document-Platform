@@ -2,13 +2,22 @@ import { useEffect, useSyncExternalStore } from 'react'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import type { JSONContent } from '@tiptap/react'
 import type { FoundReference } from '@/features/paper/found-reference'
+import type { DraftPreview } from '@/features/editor/draft-preview'
 import { structureText } from '@/features/paper/structure'
 import { PrivateDetails } from '@/features/resume/private-details'
 import type { ProposedSubtopic } from '@/features/roadmap/proposal'
 import { getErrorMessage, isApiError } from '@/lib/api/api-error'
 import { onAccessTokenChange } from '@/lib/api/token-store'
 import { savedChatsApi, sendFeedback, streamAssistant } from './api'
-import { showInDocument, type CapturedDocument, type EditResult } from './editor-bridge'
+import {
+  clearWriting,
+  insertAnswer,
+  showInDocument,
+  showWriting,
+  startDraft,
+  type CapturedDocument,
+  type EditResult,
+} from './editor-bridge'
 import { chosenModel, lockModel, type ModelId } from './model-choice'
 import { titleOf, toSaved } from './saved-chat'
 import type {
@@ -34,6 +43,8 @@ const MAX_CONTENT = 8_000
 const MAX_EDIT_TEXT = 200
 /** While it waits for you it is nowhere else, and "make it shorter" is about it. */
 const MAX_PENDING_TEXT = 1_500
+/** Of text written for a document, which leaves room for what was said beside it. */
+const MAX_DRAFT_TEXT = 7_000
 /** Cards that are about the paper or resume as it is now, also when they are asked again. */
 const READS_ANEW: ReadonlySet<CardId> = new Set<CardId>([
   'import_resume',
@@ -56,6 +67,9 @@ export interface AssistantChatState {
 
 type Answer = Extract<AssistantMessage, { role: 'assistant' }>
 
+/** What you can do with text the assistant wrote for a document. */
+export type DraftAction = 'keep' | 'discard' | 'show' | 'insert'
+
 /** The document that was open when it was said. */
 const documentOf = (message: AssistantMessage) =>
   message.role === 'user' ? message.input.document?.id : message.documentId
@@ -76,6 +90,8 @@ export class AssistantChat {
   /** Once a resume was asked about, contact details are not sent for the rest of the chat. */
   private hidesDetails = false
   private readonly details = new PrivateDetails()
+  /** The answers' drafts that are shown in the document now. */
+  private readonly previews = new Map<string, DraftPreview>()
   /** The save that is running or waiting; the next one follows it. */
   private saving: Promise<void> = Promise.resolve()
   private saveIsWaiting = false
@@ -180,6 +196,8 @@ export class AssistantChat {
         const input: AssistantInput = earlier ? { ...asked, document: null } : asked
         const readsAnew = earlier || !input.card || READS_ANEW.has(input.card)
         const sameDocument = readsAnew && now?.document?.id === asked.document?.id
+        // The new answer takes the place of the old one's draft.
+        for (const { id } of messages.slice(index)) this.previews.get(id)?.close()
         this.set({ messages: messages.slice(0, index) })
         this.send(sameDocument && now ? { ...input, ...now } : input, true, model)
         return
@@ -189,8 +207,8 @@ export class AssistantChat {
 
   /** Marks an answer's changes in the document, for you to accept or reject. */
   showEdits(id: string): EditResult {
-    const answer = this.state.messages.find((message) => message.id === id)
-    if (answer?.role !== 'assistant' || !answer.edits || !answer.documentId) return 'closed'
+    const answer = this.find(id)
+    if (!answer?.edits || !answer.documentId) return 'closed'
     return showInDocument(answer.documentId, answer.edits, (editId, outcome) => {
       this.patch(id, (current) => ({
         ...current,
@@ -202,10 +220,28 @@ export class AssistantChat {
     })
   }
 
+  /** `insert` is for a draft that is not in the document now, such as one you discarded. */
+  handleDraft(id: string, action: DraftAction): EditResult {
+    if (action === 'insert') {
+      const answer = this.find(id)
+      if (!answer?.draft || !answer.documentId) return 'closed'
+      const { draft, documentId, replaceTarget = null } = answer
+      const replace = draft.place === 'selection' ? replaceTarget : null
+      const result = insertAnswer(documentId, draft.text, replace)
+      if (result === 'done') this.settleDraft(id, 'kept')
+      return result
+    }
+    const preview = this.previews.get(id)
+    if (!preview) return 'closed'
+    if (action === 'show') preview.scrollTo()
+    else if (!preview.decide(action === 'keep')) return 'read-only'
+    return 'done'
+  }
+
   /** Records a 👍/👎 on an answer. Sending it is best effort: a lost rating is not worth an error. */
   rate(id: string, rating: Rating): void {
-    const answer = this.state.messages.find((message) => message.id === id)
-    if (answer?.role !== 'assistant' || !answer.runId || answer.rating === rating) return
+    const answer = this.find(id)
+    if (!answer?.runId || answer.rating === rating) return
     this.patch(id, (current) => ({ ...current, rating }))
     sendFeedback(this.workspaceId, answer.runId, rating).catch(() => undefined)
     void this.save()
@@ -231,6 +267,7 @@ export class AssistantChat {
   discard(): Promise<void> {
     this.discarded = true
     this.stop()
+    for (const preview of [...this.previews.values()]) preview.close()
     return this.saving
   }
 
@@ -276,7 +313,7 @@ export class AssistantChat {
       // The stream ended without saying it was done: keep what arrived.
       this.patch(id, (answer) =>
         answer.status === 'streaming'
-          ? answer.content
+          ? answer.content || answer.draft || answer.writing
             ? { ...answer, status: 'done' }
             : { ...answer, status: 'error', error: 'The answer stopped unexpectedly. Please try again.' }
           : answer,
@@ -288,6 +325,7 @@ export class AssistantChat {
           : { ...answer, status: 'error', error: getErrorMessage(error) },
       )
     } finally {
+      this.finishWriting(id, input)
       if (this.controller === controller) {
         this.controller = null
         this.set({ busy: false })
@@ -296,8 +334,72 @@ export class AssistantChat {
     }
   }
 
+  /** Shows the draft in the document it was written for, if that is open. */
+  private startDraft(id: string): void {
+    const answer = this.find(id)
+    if (!answer?.draft || !answer.documentId || answer.draft.place === 'new') return
+    const replace = answer.draft.place === 'selection' ? answer.replaceTarget : null
+    // A selection that cannot be replaced: it goes over the edge of an entry in a resume.
+    if (replace === undefined || (answer.draft.place === 'selection' && !replace)) return
+    const preview = startDraft(answer.documentId, replace, (outcome) => {
+      this.previews.delete(id)
+      this.settleDraft(id, outcome === 'closed' ? undefined : outcome)
+    })
+    if (!preview) return
+    this.previews.set(id, preview)
+    this.patch(id, (current) => ({
+      ...current,
+      draft: current.draft && { ...current.draft, inDocument: true },
+    }))
+  }
+
+  /** The draft is no longer waiting in the document. */
+  private settleDraft(id: string, outcome: 'kept' | 'discarded' | undefined): void {
+    this.patch(id, (answer) => ({
+      ...answer,
+      draft: answer.draft && { ...answer.draft, inDocument: false, outcome },
+    }))
+    // While it is being written, it is saved when that ends.
+    if (this.find(id)?.status !== 'streaming') void this.save()
+  }
+
+  /** No more is coming, whether it is complete or you stopped it: what is there is yours to decide. */
+  private finishWriting(id: string, input: AssistantInput): void {
+    const answer = this.find(id)
+    const preview = this.previews.get(id)
+    // Half a rewrite in place of the selection would lose the rest of your text.
+    if (answer?.draft?.place === 'selection' && !answer.actions.includes('replace')) preview?.close()
+    else preview?.finish()
+
+    if (!answer?.writing) return
+    const { edits: written = [], roadmap } = answer.writing
+    if (answer.documentId) clearWriting(answer.documentId)
+    // For the same reason: the last one may be half a replacement.
+    const whole = written.at(-1)?.action === 'replace' ? written.slice(0, -1) : written
+    const edits = this.readEdits(id, whole, input)
+    this.patch(id, (current) => ({
+      ...current,
+      writing: undefined,
+      edits: edits.length > 0 ? edits : current.edits,
+      roadmap: roadmap ?? current.roadmap,
+      actions: roadmap ? ['add_to_board'] : current.actions,
+    }))
+    if (edits.length > 0 && !this.discarded) this.showEdits(id)
+  }
+
+  private readEdits(id: string, proposals: EditProposal[], input: AssistantInput): AnswerEdit[] {
+    return editsOf(id, proposals, input).map((edit) => ({
+      ...edit,
+      text: this.details.restore(edit.text),
+    }))
+  }
+
   private apply(id: string, event: AssistantEvent, input: AssistantInput): void {
     const restore = (text: string) => this.details.restore(text)
+    const documentId = input.document?.id
+    const isNewDraft = event.type === 'draft' && !this.find(id)?.draft
+    if (event.type === 'step') this.previews.get(id)?.close()
+    if (documentId && (event.type === 'step' || event.type === 'actions')) clearWriting(documentId)
     const problem = event.type === 'error' ? event.problem : undefined
     const free = problem?.reason === 'limit' && lockModel(problem.model, problem.retryAfter ?? 60)
     this.patch(id, (answer) => {
@@ -305,17 +407,35 @@ export class AssistantChat {
         case 'text':
           // With the text before it: a mark may arrive in two pieces.
           return { ...answer, content: restore(answer.content + event.text) }
+        case 'draft': {
+          const text = restore((answer.draft?.text ?? '') + event.text)
+          const inDocument = answer.draft?.inDocument ?? false
+          return { ...answer, draft: { text, place: event.place, inDocument } }
+        }
         case 'step':
-          return { ...answer, content: '', steps: [...answer.steps, event.text] }
+          return {
+            ...answer,
+            content: '',
+            draft: undefined,
+            writing: undefined,
+            // The same again: a proposal made anew after a mistake in it.
+            steps:
+              answer.steps.at(-1) === event.text ? answer.steps : [...answer.steps, event.text],
+          }
+        case 'writing': {
+          if (event.roadmap) return { ...answer, writing: { roadmap: event.roadmap } }
+          const before = answer.writing?.edits?.slice(0, event.from) ?? []
+          return { ...answer, writing: { edits: [...before, ...(event.edits ?? [])] } }
+        }
         case 'actions':
           return {
             ...answer,
+            writing: undefined,
+            cutOff: event.cutOff,
             actions: event.actions,
             proposedTitle: event.title,
             roadmap: event.roadmap,
-            edits:
-              event.edits &&
-              editsOf(id, event.edits, input).map((edit) => ({ ...edit, text: restore(edit.text) })),
+            edits: event.edits && this.readEdits(id, event.edits, input),
             details: event.details,
             structure: event.structure && structureOf(event.structure, input),
             references: event.references && referencesOf(event.references, input),
@@ -340,6 +460,18 @@ export class AssistantChat {
     })
     // If the document was closed meanwhile, the answer's own button shows them later.
     if (event.type === 'actions' && event.edits) this.showEdits(id)
+
+    if (isNewDraft) this.startDraft(id)
+    const answer = this.find(id)
+    if (event.type === 'draft') this.previews.get(id)?.write(answer?.draft?.text ?? '')
+    if (event.type === 'writing' && answer?.writing?.edits && documentId) {
+      showWriting(documentId, this.readEdits(id, answer.writing.edits, input))
+    }
+  }
+
+  private find(id: string): Answer | undefined {
+    const message = this.state.messages.find((message) => message.id === id)
+    return message?.role === 'assistant' ? message : undefined
   }
 
   private patch(id: string, change: (answer: Answer) => Answer): void {
@@ -407,6 +539,14 @@ function referencesOf(
  */
 function contentOf(message: AssistantMessage, hide: (text: string) => string): string {
   if (message.role === 'user') return message.content
+  if (message.draft) {
+    const { text, outcome } = message.draft
+    // As the assistant wrote it (FOR_DOCUMENT in ai-service/app/graph/prompts.py).
+    const draft = `<for_document>\n${hide(text).slice(0, MAX_DRAFT_TEXT)}\n</for_document>`
+    return [message.content, draft, outcome && `(The user ${outcome} this text.)`]
+      .filter(Boolean)
+      .join('\n')
+  }
   if (message.edits) {
     const edits = message.edits.map(({ action, number, text, excerpt, state }) =>
       JSON.stringify({

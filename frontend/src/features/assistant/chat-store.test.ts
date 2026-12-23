@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api/api-error'
 import { savedChatsApi, streamAssistant } from './api'
 import { AssistantChat } from './chat-store'
+import type { AssistantEvent, AssistantInput } from './types'
 
 vi.mock('./api', () => ({
   savedChatsApi: { list: vi.fn(), get: vi.fn(), save: vi.fn(), remove: vi.fn() },
@@ -21,10 +22,26 @@ beforeEach(() => {
 })
 
 /** Asks, and waits until the answer is there and saved. */
-async function ask(chat: AssistantChat, text: string) {
-  chat.send({ text }, false, 'auto')
+async function ask(chat: AssistantChat, text: string, input: Partial<AssistantInput> = {}) {
+  chat.send({ text, ...input }, false, 'auto')
   await vi.waitFor(() => expect(chat.getSnapshot().busy).toBe(false))
   await chat.save()
+}
+
+/** The next answer is these events, and then what `after` does. */
+function answerWith(events: AssistantEvent[], after?: () => void) {
+  vi.mocked(streamAssistant).mockImplementationOnce(async (_workspaceId, _body, onEvent) => {
+    events.forEach(onEvent)
+    after?.()
+  })
+}
+
+const lastAnswer = (chat: AssistantChat) => chat.getSnapshot().messages.at(-1)
+
+/** A question about a document with two blocks (it is not open in an editor here). */
+const about: Partial<AssistantInput> = {
+  document: { id: 'doc', title: 'Plan', type: 'PRD', text: 'One\n\nTwo', canEdit: true },
+  blocks: ['One', 'Two'].map((excerpt, pos) => ({ pos, json: { type: 'paragraph' }, excerpt })),
 }
 
 describe('AssistantChat', () => {
@@ -67,5 +84,90 @@ describe('AssistantChat', () => {
     await chat.save()
 
     expect(save).not.toHaveBeenCalled()
+  })
+})
+
+describe('text for the document', () => {
+  it('is kept apart from what the assistant says, and sent back with its marks', async () => {
+    const chat = new AssistantChat('w')
+    answerWith([
+      { type: 'text', text: 'Here is an introduction.' },
+      { type: 'draft', text: 'Welcome ', place: 'new' },
+      { type: 'draft', text: 'to Plan.', place: 'new' },
+      { type: 'done' },
+    ])
+    await ask(chat, 'Write an introduction')
+
+    expect(lastAnswer(chat)).toMatchObject({
+      status: 'done',
+      content: 'Here is an introduction.',
+      draft: { text: 'Welcome to Plan.', place: 'new', inDocument: false },
+    })
+
+    await ask(chat, 'Shorter')
+    const { messages } = vi.mocked(streamAssistant).mock.lastCall![1]
+    expect(messages[1].content).toBe(
+      'Here is an introduction.\n<for_document>\nWelcome to Plan.\n</for_document>',
+    )
+  })
+
+  it('is an answer without anything said beside it', async () => {
+    const chat = new AssistantChat('w')
+    answerWith([{ type: 'draft', text: 'Welcome.', place: 'new' }])
+    await ask(chat, 'Write an introduction')
+
+    expect(lastAnswer(chat)).toMatchObject({ status: 'done', draft: { text: 'Welcome.' } })
+  })
+
+  it('is dropped when the assistant looks something up after all', async () => {
+    const chat = new AssistantChat('w')
+    answerWith([
+      { type: 'draft', text: 'Too early', place: 'new' },
+      { type: 'step', text: 'Searching' },
+      { type: 'draft', text: 'Welcome.', place: 'new' },
+      { type: 'done' },
+    ])
+    await ask(chat, 'Write an introduction')
+
+    expect(lastAnswer(chat)).toMatchObject({ steps: ['Searching'], draft: { text: 'Welcome.' } })
+  })
+})
+
+describe('changes while they are written', () => {
+  it('are yours to decide when you stop, except one that may be half a replacement', async () => {
+    const chat = new AssistantChat('w')
+    answerWith(
+      [
+        { type: 'writing', from: 0, edits: [{ action: 'insert_after', block: 1, text: 'Fir' }] },
+        { type: 'writing', from: 0, edits: [{ action: 'insert_after', block: 1, text: 'First' }] },
+        { type: 'writing', from: 1, edits: [{ action: 'replace', block: 2, text: 'Sec' }] },
+      ],
+      () => {
+        chat.stop()
+        throw new Error('Aborted')
+      },
+    )
+    await ask(chat, 'Draft it', about)
+
+    const answer = lastAnswer(chat)
+    expect(answer).toMatchObject({ status: 'stopped', writing: undefined })
+    expect(answer).toHaveProperty('edits.length', 1)
+    expect(answer).toMatchObject({ edits: [{ text: 'First', excerpt: 'One', state: 'pending' }] })
+  })
+
+  it('give way to the complete ones', async () => {
+    const chat = new AssistantChat('w')
+    answerWith([
+      { type: 'writing', from: 0, edits: [{ action: 'insert_after', block: 1, text: 'Fir' }] },
+      { type: 'actions', actions: [], edits: [{ action: 'insert_after', block: 1, text: 'First.' }] },
+      { type: 'done' },
+    ])
+    await ask(chat, 'Draft it', about)
+
+    expect(lastAnswer(chat)).toMatchObject({
+      status: 'done',
+      writing: undefined,
+      edits: [{ text: 'First.' }],
+    })
   })
 })

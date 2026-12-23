@@ -13,6 +13,7 @@ from app.graph.nodes import (
     route_request,
     skill_messages,
 )
+from app.graph.prompts import FOR_DOCUMENT
 from app.graph.state import initial_state
 from app.resilience import AnswerInterrupted
 from app.schemas import ChatRequest
@@ -104,7 +105,7 @@ def test_agent_knows_its_answer_can_be_inserted_only_when_it_can():
     for change in ({}, {"canEdit": False}, {"type": "ROADMAP"}):
         state = make_state(card=None, document={**document, **change})
         asyncio.run(make_agent_node(llm, llm)(state, {}))
-    assert ["Insert button" in prompt for prompt in asked] == [True, False, False]
+    assert [FOR_DOCUMENT in prompt for prompt in asked] == [True, False, False]
 
 
 def test_finalize_offers_buttons_only_to_editors():
@@ -130,7 +131,9 @@ def test_typed_answers_can_be_inserted_only_when_they_are_text_for_the_document(
 
     assert actions("Tom writes the release notes.") == []
     assert actions("<for_document>\nWe launch in May.") == ["insert"]
-    assert actions("<for_document>\nWe launch in May.", can_edit=False) == []
+    assert actions("<think>Not a <for_document> text.</think>Tom does.") == []
+    # Someone who can only read this document can still make a new one of the text.
+    assert actions("<for_document>\nWe launch in May.", can_edit=False) == ["create_document"]
 
 
 def test_roadmaps_are_explained_and_take_no_text_answers():
@@ -151,8 +154,7 @@ def test_finalize_offers_a_proposed_document_with_its_title():
     state = make_state(card=None)
     state["messages"] += [propose("Launch plan"), AIMessage("## Goals")]
     result = finalize(state)
-    # The open document can still take the answer too.
-    assert result["actions"] == ["insert", "create_document"]
+    assert result["actions"] == ["create_document"]
     assert result["proposed_title"] == "Launch plan"
 
     # A proposal made for an earlier question does not carry over to the next one.

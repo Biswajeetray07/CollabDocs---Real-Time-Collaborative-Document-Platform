@@ -60,6 +60,13 @@ describe('toSaved', () => {
     expect(toSaved([answer({ status: 'streaming' })])).toMatchObject([{ status: 'stopped' }])
   })
 
+  it('keeps text for the document, which no longer waits there', () => {
+    const draft = { text: 'Welcome.', place: 'cursor' as const, inDocument: true }
+    const [saved] = toSaved([answer({ draft, writing: { edits: [] } })])
+
+    expect(saved).toMatchObject({ draft: { text: 'Welcome.', inDocument: false }, writing: undefined })
+  })
+
   it('keeps the latest 200 messages', () => {
     const many = Array.from({ length: 205 }, (_, index) => question('Hi', { id: `q${index}` }))
     const saved = toSaved(many)

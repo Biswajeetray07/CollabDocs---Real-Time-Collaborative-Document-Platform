@@ -3,11 +3,13 @@ from typing import Literal
 
 # Change this whenever a prompt below changes: it is logged with every run (so feedback and eval
 # results can be compared across versions) and is part of the answer cache key.
-PROMPT_VERSION = "2026-12-24.12"
+PROMPT_VERSION = "2026-12-24.13"
 
-# The model starts a typed answer with this when it is text for the open document: only then does it
-# get an Insert button. Never shown to the user (ThinkFilter in app/streaming.py removes it).
+# In a typed answer, the text the user asked for stands between these. It is written into their
+# document, and the rest is what the assistant says in the chat. Never shown to the user
+# (AnswerSplitter in app/streaming.py takes them out).
 FOR_DOCUMENT = "<for_document>"
+FOR_DOCUMENT_END = "</for_document>"
 
 SYSTEM_PROMPT = """You are the writing assistant inside CollabDocs, a collaborative document editor. \
 You help people read, understand and write their documents.
@@ -29,9 +31,17 @@ tell them to choose Auto or NVIDIA in the model menu and ask again; never act as
 
 # Added to that while a text document the user can edit is open.
 CHAT_INSERT_PROMPT = f"""
-Only when the user asks for new text for the open document, start your answer with {FOR_DOCUMENT} \
-and then write only that text: it gets an Insert button that puts it at their cursor. Never start \
-any other answer with it, such as an answer to a question, an explanation, advice or a greeting."""
+When the user asks you to write or add text, put that text, and only that, between {FOR_DOCUMENT} \
+and {FOR_DOCUMENT_END}: it appears in their document at the cursor, for them to keep or discard. \
+Outside the marks say at most one short sentence. Never use them in any other answer, such as an \
+answer to a question, an explanation, advice or a greeting."""
+
+# Added instead while no document is open.
+CHAT_NEW_PROMPT = f"""
+When the user asks you to write a text for them, such as a plan, an email or an introduction, put \
+that text, and only that, between {FOR_DOCUMENT} and {FOR_DOCUMENT_END}: it is shown apart, with a \
+button that makes a document of it. Outside the marks say at most one short sentence. Never use them \
+in any other answer, such as an answer to a question, an explanation, advice or a greeting."""
 
 # Added for typed questions, which the agent answers with its tools.
 AGENT_PROMPT = """
@@ -44,9 +54,9 @@ read them instead of searching again.
 - list_comment_threads reads a document's open comment threads.
 - list_versions lists a document's saved versions; compare_versions shows what changed between \
 two of them, or since one of them.
-- propose_document: when the user asks you to create or draft a new document, call it with a \
-short title, gather what you need, then write the whole document as your answer. The user \
-decides whether to create it.
+- propose_document: when the user asks you to create or draft a new document, or to write a text \
+(a plan, an email, an introduction) while no document is open, call it with a short title, gather \
+what you need, then write the whole text as your answer. The user decides whether to create it.
 - propose_roadmap works only while the user has a roadmap open. If they want a roadmap and none is \
 open, tell them to create a new document of the type Roadmap, open it and ask there.
 - ask_user asks the user up to three questions with answers they can click. Use it before you act \
@@ -68,11 +78,12 @@ one, for example: Sources: [Q3 plan](/w/…/d/…), [Budget](/w/…/d/…)"""
 INSERT_PROMPT = f"""
 
 When the user asks you to write, add, insert or link something in the open document, do not say \
-you cannot edit it. Start your answer with {FOR_DOCUMENT} and then write only what should be \
-inserted, with no introduction, explanation or "Sources:" line: it gets an Insert button that puts \
-it at their cursor. To link another document, find it with search_workspace and answer with \
-{FOR_DOCUMENT} and just its Markdown link. Never start any other answer with {FOR_DOCUMENT}, such \
-as an answer to a question, an explanation, advice, search results or a greeting."""
+you cannot edit it. Put the text for the document, and only that, between {FOR_DOCUMENT} and \
+{FOR_DOCUMENT_END}: it appears in their document at the cursor while you write it, for them to keep \
+or discard. Outside the marks say at most one short sentence; an introduction, an explanation or a \
+"Sources:" line never goes between them. To link another document, find it with search_workspace and \
+put just its Markdown link between the marks. Never use them in any other answer, such as an answer \
+to a question, an explanation, advice, search results or a greeting."""
 
 # Added to that once the document has text: the agent can propose changes to it.
 EDIT_PROMPT = """
@@ -88,8 +99,8 @@ does not need to change.
 - To remove a repeated section, delete each of its blocks: its heading and everything under it. \
 Keep the fuller copy, and first move anything only the other copy says into it.
 - To move a block, delete it and insert its text at the new place.
-- To add something at a place the user names, use insert_after; use the Insert button only when \
-they want it at their cursor or name no place.
+- To add something at a place the user names, use insert_after. Write it between the marks for \
+document text only when they want it at their cursor or name no place.
 - If the user selected text, they usually mean the blocks it is in.
 - Questions about the document need no edits: just answer them.
 - A new proposal replaces changes still waiting for the user: repeat those that should stay. Do \
@@ -450,8 +461,11 @@ class SkillCard:
 
     prompt: str
     needs: Needs
-    # The button offered under the answer, if any.
+    # The button offered under the answer, if any. The answers of "replace" and "create_document"
+    # are nothing but the text for it.
     action: ResultAction | None
+    # So is this one's: it is written into the document at the cursor, not into the chat.
+    at_cursor: bool = False
     context: Context = None
     # The one tool it is answered with instead of writing, and what to know for that.
     tool: str | None = None
@@ -478,6 +492,7 @@ SKILL_CARDS: dict[str, SkillCard] = {
         "or two paragraphs and return only the new text, without repeating what is already there.",
         needs="document",
         action="insert",
+        at_cursor=True,
     ),
     "shorter": SkillCard(
         "Rewrite the selected text so it is noticeably shorter, keeping its meaning and key "

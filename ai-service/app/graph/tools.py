@@ -16,7 +16,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from html import escape
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
@@ -32,6 +32,7 @@ from app.graph.paper_structure import (
     check_parts,
 )
 from app.graph.text import block_text, find_section, neutralise_tags, number_blocks
+from app.private_details import has_hidden_details, hide_details
 from app.prosemirror import document_text
 from app.roadmap import find_topic
 from app.schemas import DocumentContext
@@ -95,11 +96,19 @@ def _document_id(value: str) -> str:
         raise ToolUnavailable("That is not a document id. Use an id from search_workspace.") from None
 
 
-async def _document_in_workspace(context: ToolContext, document_id: str) -> tuple[str, str]:
-    """Checks the document belongs to this workspace (and the user may open it); gives its id and name."""
+class FoundDocument(NamedTuple):
+    id: str
+    name: str
+    is_resume: bool  # its contact details are hidden from the model
+
+
+async def _document_in_workspace(context: ToolContext, document_id: str) -> FoundDocument:
+    """Checks the document belongs to this workspace, and the user may open it."""
     document_id = _document_id(document_id)
     details = await context.api.get(f"/api/workspaces/{context.workspace_id}/documents/{document_id}")
-    return document_id, details.get("name") or "Untitled"
+    return FoundDocument(
+        document_id, details.get("name") or "Untitled", details.get("type") == "RESUME"
+    )
 
 
 def _target(context: ToolContext, document_id: str | None) -> str:
@@ -127,7 +136,7 @@ def _person(person: dict | None) -> str:
 # Loaders shared by the tools and the cards.
 
 
-async def load_threads(context: ToolContext, document_id: str) -> str:
+async def load_threads(context: ToolContext, document_id: str, is_resume: bool) -> str:
     """The open comment threads of a document, as text."""
     data = await context.api.get(
         "/api/comments/threads", {"targetType": "DOCUMENT", "targetId": document_id}
@@ -143,6 +152,8 @@ async def load_threads(context: ToolContext, document_id: str) -> str:
     text = "\n\n".join(blocks)
     if data.get("hasMore"):
         text += "\n\n(There are more open threads than shown.)"
+    if is_resume:
+        text = hide_details(text)
     return _tagged("comment_threads", {}, text, empty="There are no open comment threads.")
 
 
@@ -186,7 +197,10 @@ def changes_between(old: str, new: str) -> str:
     return "\n".join(lines)
 
 
-def tagged_changes(label_from: str, label_to: str, old: str, new: str) -> str:
+def tagged_changes(label_from: str, label_to: str, old: str, new: str, is_resume: bool) -> str:
+    # Hidden in both, or every detail the frontend hid in the open document would be a change.
+    if is_resume or has_hidden_details(new):
+        old, new = hide_details(old), hide_details(new)
     return _tagged(
         "changes", {"from": label_from, "to": label_to}, changes_between(old, new), empty="No changes."
     )
@@ -225,6 +239,8 @@ async def search_workspace(query: str, config: RunnableConfig) -> str:
         name = (found.get("name") or "Untitled").replace("[", "(").replace("]", ")")
         link = document_link(context.workspace_id, found["id"])
         snippet = " ".join((found.get("snippet") or "").split())
+        if found.get("type") == "RESUME":
+            snippet = hide_details(snippet)
         lines.append(f"- [{name}]({link}) id: {found['id']}" + (f" | {snippet}" if snippet else ""))
     return f"<search_results>\n{neutralise_tags(chr(10).join(lines))}\n</search_results>"
 
@@ -233,12 +249,13 @@ async def search_workspace(query: str, config: RunnableConfig) -> str:
 async def read_document(document_id: str, config: RunnableConfig) -> str:
     """Read a document of this workspace in full, by the id search_workspace gave for it."""
     context = tool_context(config)
-    document_id, name = await _document_in_workspace(context, document_id)
-    stored = await context.api.get(f"/api/documents/{document_id}/content")
+    found = await _document_in_workspace(context, document_id)
+    stored = await context.api.get(f"/api/documents/{found.id}/content")
+    text = document_text(stored.get("content"))
     return _tagged(
         "document",
-        {"title": name, "link": document_link(context.workspace_id, document_id)},
-        document_text(stored.get("content")),
+        {"title": found.name, "link": document_link(context.workspace_id, found.id)},
+        hide_details(text) if found.is_resume else text,
     )
 
 
@@ -266,8 +283,8 @@ async def list_comment_threads(config: RunnableConfig, document_id: str | None =
     """List the open comment threads of a document: what each is about, the comments and the
     replies. Leave document_id out for the document the user has open."""
     context = tool_context(config)
-    document_id, _ = await _document_in_workspace(context, _target(context, document_id))
-    return await load_threads(context, document_id)
+    found = await _document_in_workspace(context, _target(context, document_id))
+    return await load_threads(context, found.id, found.is_resume)
 
 
 @tool
@@ -275,11 +292,11 @@ async def list_versions(config: RunnableConfig, document_id: str | None = None) 
     """List the saved versions of a document, newest first: number, name, who saved it and when.
     Leave document_id out for the document the user has open."""
     context = tool_context(config)
-    document_id, name = await _document_in_workspace(context, _target(context, document_id))
-    versions = await load_versions(context, document_id)
+    found = await _document_in_workspace(context, _target(context, document_id))
+    versions = await load_versions(context, found.id)
     if not versions:
-        return f'"{name}" has no saved versions.'
-    return f'Saved versions of "{name}":\n' + "\n".join(describe_version(v) for v in versions)
+        return f'"{found.name}" has no saved versions.'
+    return f'Saved versions of "{found.name}":\n' + "\n".join(describe_version(v) for v in versions)
 
 
 @tool
@@ -293,13 +310,13 @@ async def compare_versions(
     (to_version), or the current text if to_version is left out. Lines starting with - were
     removed and + were added. Leave document_id out for the document the user has open."""
     context = tool_context(config)
-    document_id, _ = await _document_in_workspace(context, _target(context, document_id))
-    old = await version_text(context, document_id, from_version)
+    found = await _document_in_workspace(context, _target(context, document_id))
+    old = await version_text(context, found.id, from_version)
     if to_version is None:
-        new, label = await current_text(context, document_id), "the current text"
+        new, label = await current_text(context, found.id), "the current text"
     else:
-        new, label = await version_text(context, document_id, to_version), f"version {to_version}"
-    return tagged_changes(f"version {from_version}", label, old, new)
+        new, label = await version_text(context, found.id, to_version), f"version {to_version}"
+    return tagged_changes(f"version {from_version}", label, old, new, found.is_resume)
 
 
 def clean_title(title: object) -> str:
@@ -343,10 +360,10 @@ async def _document_links(context: ToolContext, ids: list[str]) -> dict[str, dic
 
     async def link(given: str) -> dict | None:
         try:
-            document_id, name = await _document_in_workspace(context, given)
+            found = await _document_in_workspace(context, given)
         except ToolUnavailable:
             return None
-        return {"label": name, "url": document_link(context.workspace_id, document_id)}
+        return {"label": found.name, "url": document_link(context.workspace_id, found.id)}
 
     wanted = list(dict.fromkeys(ids))[:MAX_LINKED_DOCUMENTS]
     links = await asyncio.gather(*(link(given) for given in wanted))

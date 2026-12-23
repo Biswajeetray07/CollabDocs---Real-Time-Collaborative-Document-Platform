@@ -21,6 +21,8 @@ class AgentState(TypedDict):
     tool_rounds: int
     # Buttons the panel shows under the answer, set by the finalize node.
     actions: list[str]
+    # The written answer reached the model's length limit, so its end is missing.
+    cut_off: bool
     # The title the agent gave with propose_document, for the "Create document" button.
     proposed_title: str | None
     # What propose_roadmap made, {"note", "roadmap"}, for the outline and "Add to board" button.
@@ -73,6 +75,7 @@ def initial_state(request: ChatRequest, max_document_chars: int) -> AgentState:
         "card_context": "",
         "tool_rounds": 0,
         "actions": [],
+        "cut_off": False,
         "proposed_title": None,
         "proposed_roadmap": None,
         "proposed_edits": None,

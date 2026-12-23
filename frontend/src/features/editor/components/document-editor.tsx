@@ -28,6 +28,7 @@ import { useResumeDetails } from '@/features/resume/hooks'
 import { cn } from '@/lib/cn'
 import { cite, selectedCites, typeAtSign } from '../citation'
 import type { SyncStatus } from '../collab-session'
+import { editorDrafts } from '../draft-preview'
 import { editReview } from '../edit-suggestions'
 import { mathAtCursor, putMath, removeMath, selectedMath, typeDollarSign } from '../equation'
 import { collaborativeExtensions } from '../extensions'
@@ -207,6 +208,7 @@ function LiveEditor({
         documentId,
         editor,
         review: editReview,
+        drafts: editorDrafts,
         canEdit: editable,
       }),
     [type, documentId, editor, editable],

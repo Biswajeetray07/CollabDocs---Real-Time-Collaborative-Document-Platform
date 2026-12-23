@@ -1,5 +1,7 @@
 import logging
 import secrets
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from functools import lru_cache
 from typing import Annotated
 
@@ -14,13 +16,28 @@ from app.graph.build import build_graph
 from app.graph.tools import ToolContext
 from app.llm import build_llms
 from app.schemas import ChatRequest
-from app.streaming import stream_chat
+from app.streaming import stream_chat, with_pings
 
 # Run records and warnings from the "ai_service" logger go to the console with uvicorn's output.
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+# It logs the address of every request, and that of a search has the words searched for.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    get_settings()  # A setting that is missing or wrong stops the start, not the first question.
+    yield
+
 
 # Internal service: reached only through the Express backend, so no public API docs.
-app = FastAPI(title="CollabDocs AI service", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(
+    title="CollabDocs AI service",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    lifespan=lifespan,
+)
 
 
 @lru_cache
@@ -70,13 +87,15 @@ async def chat(
         max_document_chars=settings.max_document_chars,
     )
     return StreamingResponse(
-        stream_chat(
-            graph,
-            request,
-            max_document_chars=settings.max_document_chars,
-            timeout_seconds=settings.request_timeout_seconds,
-            tool_context=tool_context,
-            cache=cache,
+        with_pings(
+            stream_chat(
+                graph,
+                request,
+                max_document_chars=settings.max_document_chars,
+                timeout_seconds=settings.request_timeout_seconds,
+                tool_context=tool_context,
+                cache=cache,
+            )
         ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
