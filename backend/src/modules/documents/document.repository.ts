@@ -1,4 +1,5 @@
 import { prisma } from "../../lib/prisma.js";
+import { escapeLike } from "../../lib/like.js";
 import {
   Prisma,
   WorkspaceRole,
@@ -118,7 +119,7 @@ export class DocumentRepository {
         workspaceId,
         folderId,
         name: {
-          equals: name.trim(),
+          equals: escapeLike(name.trim()),
           mode: "insensitive",
         },
       },
@@ -396,7 +397,7 @@ export class DocumentRepository {
         ...(trimmedSearch
           ? {
               name: {
-                contains: trimmedSearch,
+                contains: escapeLike(trimmedSearch),
                 mode: "insensitive",
               },
             }

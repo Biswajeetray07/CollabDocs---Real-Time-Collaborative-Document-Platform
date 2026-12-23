@@ -49,6 +49,7 @@ model User {
   prdsApproved            PrdDetails[]             @relation("PrdApprover")
   blogPublishRequests     BlogDetails[]            @relation("BlogPublishRequester")
   postsPublished          PublishedPost[]          @relation("BlogPublisher")
+  assistantChats          AssistantChat[]
 
   @@map("users")
 }
@@ -139,6 +140,7 @@ model Workspace {
   invitations   WorkspaceInvitation[]
   chat          WorkspaceChat?
   activityEvents ActivityEvent[]
+  assistantChats AssistantChat[]
 
   @@map("workspaces")
 }
@@ -424,6 +426,31 @@ model DocumentVisit {
   @@index([userId, lastOpenedAt(sort: Desc)])
   @@index([documentId])
   @@map("document_visits")
+}
+
+/// One conversation with the AI assistant. Private: only the user who wrote it can read it.
+model AssistantChat {
+  /// Chosen by the browser, so a new chat has its id before it is first saved.
+  id          String   @id
+  workspaceId String
+  userId      String
+  /// The start of the first question.
+  title       String
+  /// The messages as the assistant panel shows them (frontend saved-chat.ts), without the text of
+  /// the documents they are about.
+  messages    Json
+  /// Goes up with every save. A save based on an older one is refused, so two tabs cannot
+  /// overwrite each other's messages.
+  revision    Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, workspaceId, updatedAt(sort: Desc)])
+  @@index([workspaceId])
+  @@map("assistant_chats")
 }
 
 enum ActivityEventType {

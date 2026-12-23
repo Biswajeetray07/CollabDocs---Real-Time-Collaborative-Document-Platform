@@ -213,6 +213,20 @@ describe("Folder move hierarchy rules — real PostgreSQL (DATA-02)", { timeout:
     await expect(attempt).rejects.toThrow("A folder with this name already exists in this location");
     expect(await parentOf(mover)).toBeNull();
   });
+
+  it("treats _ in a name as a plain character: a similar name does not block the move", async () => {
+    const base = uniqueName("wildcard");
+    const destination = await createFolder("wildcard-destination");
+    await createFolder("similar", destination, `${base} 1`);
+    const mover = await createFolder("mover", null, `${base}_1`);
+
+    expect(await repository.findByNameAndParent(workspaceId, destination, `${base}_1`)).toBeNull();
+    await repository.moveFolder(workspaceId, mover, destination);
+
+    expect(await parentOf(mover)).toBe(destination);
+    const found = await repository.findByNameAndParent(workspaceId, destination, `${base}_1`.toUpperCase());
+    expect(found?.id).toBe(mover);
+  });
 });
 
 describe("Concurrent folder moves cannot create a cycle — real PostgreSQL (DATA-02)", { timeout: 60_000 }, () => {

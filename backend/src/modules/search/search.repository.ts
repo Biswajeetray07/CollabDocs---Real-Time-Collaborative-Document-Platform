@@ -1,4 +1,5 @@
 import { prisma } from "../../lib/prisma.js";
+import { escapeLike } from "../../lib/like.js";
 import { Prisma, type DocumentType } from "../../generated/prisma/client.js";
 
 /** Characters of context kept before the first content match in a snippet. */
@@ -43,10 +44,6 @@ export interface FolderSearchRow {
  * topic); "name" = names only (the search bars).
  */
 export type SearchMode = "all" | "name";
-
-function escapeLike(term: string): string {
-  return term.replace(/[\\%_]/g, (char) => `\\${char}`);
-}
 
 /** ILIKE pattern matching `term` literally anywhere (`\`, `%` and `_` are escaped). */
 export function containsPattern(term: string): string {

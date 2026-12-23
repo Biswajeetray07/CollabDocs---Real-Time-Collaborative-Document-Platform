@@ -78,3 +78,25 @@ export const assistantFeedbackSchema = z
   .strict();
 
 export type AssistantFeedbackInput = z.infer<typeof assistantFeedbackSchema>;
+
+export const assistantChatParamsSchema = assistantParamsSchema
+  .extend({ chatId: z.string().uuid("Chat ID must be a valid UUID") })
+  .strict();
+
+export type AssistantChatParams = z.infer<typeof assistantChatParamsSchema>;
+
+// A saved chat is only ever shown to the user who saved it, so what else a message holds is the
+// panel's business; the request size limit bounds the whole.
+export const saveAssistantChatSchema = z
+  .object({
+    title: z.string().trim().min(1).max(100),
+    messages: z
+      .array(z.looseObject({ id: z.string().max(64), role: z.enum(["user", "assistant"]) }))
+      .min(1)
+      .max(200, "A saved chat cannot exceed 200 messages"),
+    // The revision this save is based on; 0 for a chat that was never saved.
+    revision: z.number().int().min(0),
+  })
+  .strict();
+
+export type SaveAssistantChatInput = z.infer<typeof saveAssistantChatSchema>;

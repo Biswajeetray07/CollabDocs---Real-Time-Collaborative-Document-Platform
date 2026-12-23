@@ -7,10 +7,13 @@ import {
   assistantFeedbackLimit,
   assistantMinuteLimit,
 } from "./assistant.rate-limits.js";
+import { deleteChat, getChat, listChats, saveChat } from "./assistant-chats.controller.js";
 import {
+  assistantChatParamsSchema,
   assistantChatSchema,
   assistantFeedbackSchema,
   assistantParamsSchema,
+  saveAssistantChatSchema,
 } from "./assistant.validator.js";
 
 const router = Router();
@@ -36,5 +39,14 @@ router.post(
   validate(assistantFeedbackSchema),
   feedback,
 );
+
+// /api/workspaces/:workspaceId/assistant/chats — the caller's own saved chats.
+router.get("/:workspaceId/assistant/chats", validateParams(assistantParamsSchema), listChats);
+router
+  .route("/:workspaceId/assistant/chats/:chatId")
+  .all(validateParams(assistantChatParamsSchema))
+  .get(getChat)
+  .put(validate(saveAssistantChatSchema), saveChat)
+  .delete(deleteChat);
 
 export const assistantRouter = router;

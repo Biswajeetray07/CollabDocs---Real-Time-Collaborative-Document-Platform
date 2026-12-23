@@ -103,6 +103,22 @@ describe("Unique document names per location — real PostgreSQL", { timeout: 30
     await expect(attempt).rejects.toThrow(DOCUMENT_NAME_TAKEN_MESSAGE);
   });
 
+  it("_, % and \\ in a name are plain characters: similar names are free, the same name is taken", async () => {
+    const { editor, workspace } = await seed();
+    const create = (name: string) => service.createDocument(workspace.id, editor.id, { name });
+
+    await create("Notes 1");
+    await create("Notes_1");
+    await create("100 percent");
+    await create("100%");
+    await create("Folder\\");
+
+    for (const name of ["notes_1", "100%", "folder\\"]) {
+      await expect(create(name)).rejects.toThrow(DOCUMENT_NAME_TAKEN_MESSAGE);
+    }
+    expect(await prisma.document.count({ where: { workspaceId: workspace.id } })).toBe(5);
+  }, 60_000);
+
   it("two simultaneous creates with one name: exactly one succeeds, the other is a 409", async () => {
     const { editor, workspace } = await seed();
 

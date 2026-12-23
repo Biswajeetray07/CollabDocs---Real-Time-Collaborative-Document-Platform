@@ -699,6 +699,9 @@ describe("CommentService", () => {
       const existing = makeCommentRecord({ authorId: AUTHOR_ID });
       mockCommentRepo.findById.mockResolvedValueOnce(existing);
       mockDocRepo.findByIdForMember.mockResolvedValueOnce(makeDocumentRecord()); // caller is a member
+      mockDocAccessService.resolveDocumentAccess.mockResolvedValueOnce(
+        makeResolvedAccess(true, true), // may comment, but is not an owner or admin
+      );
 
       const promise = service.deleteComment(COMMENT_ID, OTHER_USER_ID);
 
@@ -708,8 +711,25 @@ describe("CommentService", () => {
       );
 
       // Verify deletion was NOT attempted
-      expect(mockDocAccessService.resolveDocumentAccess).not.toHaveBeenCalled();
       expect(mockCommentRepo.delete).not.toHaveBeenCalled();
+    });
+
+    it("lets a workspace owner or admin delete someone else's comment", async () => {
+      const existing = makeCommentRecord({ authorId: AUTHOR_ID });
+      mockCommentRepo.findById.mockResolvedValueOnce(existing);
+      mockDocRepo.findByIdForMember.mockResolvedValueOnce(makeDocumentRecord());
+      mockDocAccessService.resolveDocumentAccess.mockResolvedValueOnce({
+        ...makeResolvedAccess(true, true),
+        userId: OTHER_USER_ID,
+        workspaceRole: "ADMIN",
+        effectiveAccess: "ADMINISTRATOR",
+        canManageAccess: true,
+      });
+      mockCommentRepo.delete.mockResolvedValueOnce(existing);
+
+      await service.deleteComment(COMMENT_ID, OTHER_USER_ID);
+
+      expect(mockCommentRepo.delete).toHaveBeenCalledWith(COMMENT_ID);
     });
 
     it("a non-member gets exactly 404 Comment not found, identical to a nonexistent comment (SEC-08)", async () => {

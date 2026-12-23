@@ -31,6 +31,13 @@ if (appUrl === null) {
   );
 }
 
+// Hosting platforms put a proxy in front of the app; without TRUST_PROXY everyone looks like that proxy
+if (env.NODE_ENV === "production" && env.TRUST_PROXY === undefined) {
+  logger.warn(
+    "TRUST_PROXY is not set: behind a reverse proxy, all visitors share one address and its rate limits (for example 5 sign-ups per hour in total). Set TRUST_PROXY to the number of proxies in front of the app, or to 0 if there are none.",
+  );
+}
+
 const startServer = async () => {
   let stopRetentionCleanup: (() => void) | null = null;
   let stopActivityRetention: (() => void) | null = null;

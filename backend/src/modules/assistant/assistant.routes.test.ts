@@ -82,6 +82,7 @@ function ask(body: unknown = BODY, userId: string | null = USER_ID) {
 beforeAll(async () => {
   aiServer = http.createServer((req, res) => {
     let raw = "";
+    req.setEncoding("utf8"); // keeps a letter whole when its bytes arrive in two chunks
     req.on("data", (chunk) => (raw += chunk));
     req.on("end", () => {
       received = { headers: req.headers, body: JSON.parse(raw) };
@@ -175,6 +176,23 @@ describe("POST /api/workspaces/:workspaceId/assistant/chat", () => {
     ]) {
       expect((await ask(body)).status).toBe(400);
     }
+    expect(received).toBeNull();
+  });
+
+  it("accepts the longest allowed document in a script that takes 3 bytes per letter", async () => {
+    const text = "क".repeat(300_000); // about 900 KB, above the 500 KB limit of the other routes
+
+    const res = await ask({ ...BODY, document: { ...BODY.document, text } });
+    await res.text();
+
+    expect(res.status).toBe(200);
+    expect((received?.body as typeof BODY).document.text).toBe(text);
+  });
+
+  it("answers 413 above the assistant's own limit", async () => {
+    const res = await ask({ ...BODY, document: { ...BODY.document, text: "x".repeat(2_200_000) } });
+
+    expect(res.status).toBe(413);
     expect(received).toBeNull();
   });
 

@@ -327,6 +327,10 @@ export class CommentService {
     return dto;
   }
 
+  /**
+   * Deletes a comment (a conversation's first comment takes its replies along). Authors delete
+   * their own; workspace owners and admins may delete anyone's.
+   */
   async deleteComment(
     commentId: string,
     userId: string,
@@ -338,15 +342,15 @@ export class CommentService {
 
     const document = await this.getCommentDocumentForMember(comment, userId);
 
-    if (comment.authorId !== userId) {
-      throw new ForbiddenError("You do not have permission to delete this comment");
-    }
-
     const access = await this.docAccessService.resolveDocumentAccess(
       document.workspaceId,
       comment.targetId,
       userId,
     );
+
+    if (comment.authorId !== userId && !access.canManageAccess) {
+      throw new ForbiddenError("You do not have permission to delete this comment");
+    }
 
     if (!access.canComment) {
       throw new ForbiddenError(

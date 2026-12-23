@@ -180,7 +180,7 @@ describe("lastModifiedById on document access overrides — real PostgreSQL", { 
 
     expect(item).toBeDefined();
     expect(Object.keys(item).sort()).toEqual(
-      ["documentId", "name", "owner", "permission", "sharedAt", "sharedBy", "updatedAt", "workspaceId"],
+      ["documentId", "name", "owner", "permission", "sharedAt", "sharedBy", "type", "updatedAt", "workspaceId"],
     );
     expect(item.sharedBy!.id).toBe(editorSharer.id);
     expect(item.sharedAt).toEqual(originalCreatedAt);

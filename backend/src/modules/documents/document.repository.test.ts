@@ -99,6 +99,22 @@ describe("DocumentRepository - Shared With Me", () => {
     repository = new DocumentRepository();
   });
 
+  it("escapes wildcards in names, so they only match themselves", async () => {
+    await repository.findByNameInLocation("ws-1", null, " Notes_1 ", mockClient);
+    await repository.countSharedWithMe("recipient-user-1", "100%", mockClient);
+
+    expect(mockClient.document.findFirst).toHaveBeenCalledWith({
+      where: {
+        workspaceId: "ws-1",
+        folderId: null,
+        name: { equals: "Notes\\_1", mode: "insensitive" },
+      },
+    });
+    expect(mockClient.documentAccess.count).toHaveBeenCalledWith({
+      where: sharedWhere("recipient-user-1", "100\\%"),
+    });
+  });
+
   describe("findSharedWithMe()", () => {
     it("retrieves direct documents shared with the specified user", async () => {
       const records = [mockSharedRecord()];

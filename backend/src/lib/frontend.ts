@@ -12,15 +12,15 @@ export const FRONTEND_DIST = fileURLToPath(new URL("../../../frontend/dist", imp
 
 /**
  * Security policy for the app's pages; replaces the API's `default-src 'none'`.
- * Fonts come from Google Fonts (see frontend/index.html). Inline styles are allowed because
+ * Fonts come from Fontshare and Google Fonts (see frontend/index.html). Inline styles are allowed because
  * the editor and React set style attributes. connect-src 'self' covers the API and the
  * same-origin Socket.IO connection.
  */
 export const PAGE_CSP = [
   "default-src 'self'",
   "script-src 'self'",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com",
+  "style-src 'self' 'unsafe-inline' https://api.fontshare.com https://fonts.googleapis.com",
+  "font-src 'self' https://cdn.fontshare.com https://fonts.gstatic.com",
   "img-src 'self' data: blob:",
   "connect-src 'self'",
   "object-src 'none'",

@@ -49,6 +49,9 @@ app.use(securityHeaders);
 // authentication and every response from an allowed origin (including parser and error
 // responses) carries its headers.
 app.use(cors(buildCorsOptions(env)));
+// The assistant gets the open document's text: up to 300,000 characters, which is about 900 KB in
+// scripts like Hindi. Its larger limit comes first; the general parser skips a body already read.
+app.use("/api/workspaces/:workspaceId/assistant", express.json({ limit: "2mb" }));
 app.use(express.json({ limit: "500kb" }));
 app.use(cookieParser());
 

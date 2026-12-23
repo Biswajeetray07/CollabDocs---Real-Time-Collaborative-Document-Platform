@@ -842,25 +842,23 @@ describe("Integration: Comment Module (PostgreSQL)", { timeout: 30_000 }, () => 
       expect(dbRecord?.content).toBe("Original author text");
     });
 
-    it("throws ForbiddenError when a non-author attempts to delete a comment (even workspace OWNER)", async () => {
+    it("someone else's comment: a commenter cannot delete it, the workspace OWNER can", async () => {
       const comment = await commentService.createComment(editorUserId, {
-        content: "Author comment to preserve",
+        content: "Comment an owner may remove",
         targetType: "DOCUMENT",
         targetId: docA1Id,
       });
+      const stored = () => prisma.comment.findUnique({ where: { id: comment.id } });
 
-      // Workspace owner attempts to delete editor's comment
       await expectRejection(
-        commentService.deleteComment(comment.id, ownerUserId),
+        commentService.deleteComment(comment.id, commenterUserId),
         ForbiddenError,
         "You do not have permission to delete this comment",
       );
+      expect(await stored()).not.toBeNull();
 
-      // Verify comment was NOT deleted from PostgreSQL
-      const dbRecord = await prisma.comment.findUnique({
-        where: { id: comment.id },
-      });
-      expect(dbRecord).not.null;
+      await commentService.deleteComment(comment.id, ownerUserId);
+      expect(await stored()).toBeNull();
     });
   });
 
