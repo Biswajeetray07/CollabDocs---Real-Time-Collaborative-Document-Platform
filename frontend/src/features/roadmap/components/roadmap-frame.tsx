@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { CollapseIcon, ExpandIcon } from '@/components/icons'
 import { IconButton } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
+import type { BoardPresence } from '../board-presence'
 import type { Board } from '../model'
 import type { RoadmapStore } from '../roadmap-store'
 import { RoadmapCanvas } from './roadmap-canvas'
@@ -13,6 +14,8 @@ interface RoadmapFrameProps {
   board: Board
   /** null: read-only. */
   store: RoadmapStore | null
+  /** What the others are doing on the board. Not given for an old version. */
+  presence?: BoardPresence
   canUndo?: boolean
   canRedo?: boolean
   /** At the right of the top strip: who is here, saved or not. */
@@ -24,6 +27,7 @@ export function RoadmapFrame({
   documentId,
   board,
   store,
+  presence,
   canUndo = false,
   canRedo = false,
   children,
@@ -57,6 +61,7 @@ export function RoadmapFrame({
         documentId={documentId}
         board={board}
         store={store}
+        presence={presence}
         canUndo={canUndo}
         canRedo={canRedo}
         onEscape={() => setFullScreen(false)}

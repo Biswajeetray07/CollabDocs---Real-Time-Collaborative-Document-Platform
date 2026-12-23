@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type MouseEvent as ReactMouseEvent,
 } from 'react'
 import {
@@ -24,6 +25,7 @@ import { registerAssistantBoard } from '@/features/assistant/editor-bridge'
 import { cn } from '@/lib/cn'
 import { isModKey, isTypingTarget } from '@/lib/platform'
 import { BoardContext } from '../board-context'
+import type { BoardPresence, Point } from '../board-presence'
 import { boardText } from '../board-text'
 import {
   facingSides,
@@ -45,6 +47,7 @@ import {
 } from '../model'
 import { arrangeProposal, type RoadmapProposal } from '../proposal'
 import type { RoadmapStore } from '../roadmap-store'
+import { BoardTeammates } from './board-teammates'
 import { BoardToolbar, ZoomButtons, type BoardTool } from './board-toolbar'
 import { ConnectionEdge, type ConnectionEdgeType } from './connection-edge'
 import { LabelNode, type LabelNodeType } from './label-node'
@@ -56,11 +59,6 @@ import { TopicNode, type TopicNodeType } from './topic-node'
 /** Everything on the board except the lines. */
 type BoardNode = TopicNodeType | NoteNodeType | LabelNodeType | SectionNodeType
 
-interface Point {
-  x: number
-  y: number
-}
-
 /** A section on its way: where it was picked up, and what was lying on it. */
 interface CarriedSection {
   from: Point
@@ -70,6 +68,8 @@ interface CarriedSection {
 const nodeTypes = { topic: TopicNode, note: NoteNode, label: LabelNode, section: SectionNode }
 const edgeTypes = { connection: ConnectionEdge }
 const FIT_VIEW = { padding: '10%', maxZoom: 1 } as const
+/** For an old version, which nobody else is looking at. */
+const alone = { subscribe: () => () => {}, getMoving: () => null }
 
 interface RoadmapCanvasProps {
   /** The live document, which the assistant reads and adds to. Not given for an old version. */
@@ -77,6 +77,8 @@ interface RoadmapCanvasProps {
   board: Board
   /** null: read-only (a viewer, or an old version). */
   store: RoadmapStore | null
+  /** What the others are doing on the board. Not given for an old version. */
+  presence?: BoardPresence
   canUndo: boolean
   canRedo: boolean
   /** Esc with nothing left to close on the board. */
@@ -92,7 +94,15 @@ export function RoadmapCanvas(props: RoadmapCanvasProps) {
   )
 }
 
-function Canvas({ documentId, board, store, canUndo, canRedo, onEscape }: RoadmapCanvasProps) {
+function Canvas({
+  documentId,
+  board,
+  store,
+  presence,
+  canUndo,
+  canRedo,
+  onEscape,
+}: RoadmapCanvasProps) {
   const flow = useReactFlow<BoardNode, ConnectionEdgeType>()
   const rootRef = useRef<HTMLDivElement>(null)
   const carriedRef = useRef(new Map<string, CarriedSection>())
@@ -104,8 +114,23 @@ function Canvas({ documentId, board, store, canUndo, canRedo, onEscape }: Roadma
   // a box on its way while you drag it) is kept here and laid over it.
   const [localNodes, setLocalNodes] = useState<BoardNode[]>([])
   const [localEdges, setLocalEdges] = useState<ConnectionEdgeType[]>([])
-  const nodes = useMemo(() => toNodes(board, localNodes), [board, localNodes])
+  const { subscribe, getMoving } = presence ?? alone
+  const moving = useSyncExternalStore<ReadonlyMap<string, Point> | null>(subscribe, getMoving)
+  const nodes = useMemo(
+    () => withMoves(toNodes(board, localNodes), moving),
+    [board, localNodes, moving],
+  )
   const edges = useMemo(() => toEdges(board, localEdges), [board, localEdges])
+  const boxes = useMemo(() => new Map(nodes.map((node) => [node.id, boxOf(node)])), [nodes])
+
+  // Teammates see what you have selected, open or are typing in.
+  const inUse = nodes
+    .filter((node) => node.selected || node.id === openId || node.id === editingId)
+    .map((node) => node.id)
+    .join(' ')
+  useEffect(() => {
+    presence?.select(inUse ? inUse.split(' ') : [])
+  }, [presence, inUse])
 
   const context = useMemo(
     () => ({
@@ -149,12 +174,19 @@ function Canvas({ documentId, board, store, canUndo, canRedo, onEscape }: Roadma
       }),
     )
 
-    // Shared once let go (or moved with the arrow keys), not on every step of a drag.
-    if (!store || dragging || moves.length === 0) return
-    store.place([
+    if (moves.length === 0) return
+    const places = [
       ...moves.map(({ id, position }) => ({ id, ...position })),
       ...[...carried].map(([id, position]) => ({ id, ...position })),
-    ])
+    ]
+    // Teammates see every step of a drag; saved is only where things are let go (or moved to
+    // with the arrow keys).
+    if (dragging) {
+      presence?.move(places)
+      return
+    }
+    presence?.drop()
+    store?.place(places)
   }
 
   function pickUpSection(id: string): CarriedSection | undefined {
@@ -300,7 +332,7 @@ function Canvas({ documentId, board, store, canUndo, canRedo, onEscape }: Roadma
 
   function tidy() {
     if (!store) return
-    const { placements, sides } = tidyUp(board, new Map(nodes.map((node) => [node.id, boxOf(node)])))
+    const { placements, sides } = tidyUp(board, boxes)
     store.arrange(placements, sides)
     // Once the boxes are drawn in their new places.
     requestAnimationFrame(() => void flow.fitView({ ...FIT_VIEW, duration: 300 }))
@@ -311,7 +343,6 @@ function Canvas({ documentId, board, store, canUndo, canRedo, onEscape }: Roadma
   const readBoard = useEffectEvent(() => boardText(board))
   const addProposal = useEffectEvent((proposal: RoadmapProposal) => {
     if (!store) return false
-    const boxes = new Map(nodes.map((node) => [node.id, boxOf(node)]))
     const added = arrangeProposal(proposal, board, boxes)
     if (!added) return false
     store.addPart(added)
@@ -381,6 +412,10 @@ function Canvas({ documentId, board, store, canUndo, canRedo, onEscape }: Roadma
           onNodeDoubleClick={(_, node) => {
             if (store) startTyping(node.id)
           }}
+          onPointerMove={(event) =>
+            presence?.point(flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }))
+          }
+          onPointerLeave={() => presence?.point(null)}
           nodesDraggable={store !== null}
           nodesConnectable={store !== null}
           edgesFocusable={store !== null}
@@ -411,6 +446,7 @@ function Canvas({ documentId, board, store, canUndo, canRedo, onEscape }: Roadma
             color="var(--color-line-strong)"
             bgColor="var(--color-surface-soft)"
           />
+          {presence && <BoardTeammates presence={presence} boxes={boxes} />}
           <ZoomButtons />
           {store && (
             <BoardToolbar
@@ -476,6 +512,15 @@ function boxOf(node: BoardNode): Box {
     width: node.width ?? node.measured?.width ?? node.initialWidth ?? 0,
     height: node.height ?? node.measured?.height ?? node.initialHeight ?? 0,
   }
+}
+
+/** Shows what teammates are dragging where they have it now, except what is in your own hand. */
+function withMoves(nodes: BoardNode[], moving: ReadonlyMap<string, Point> | null): BoardNode[] {
+  if (!moving?.size) return nodes
+  return nodes.map((node): BoardNode => {
+    const position = moving.get(node.id)
+    return position && !node.dragging ? { ...node, position } : node
+  })
 }
 
 /** The board with this screen's own state; what didn't change stays the same object. */

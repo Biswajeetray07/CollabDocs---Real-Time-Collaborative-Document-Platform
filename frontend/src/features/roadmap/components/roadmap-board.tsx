@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useState, useSyncExternalStore, type ReactNode } from 'react'
+import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
 import { Notice } from '@/components/ui/notice'
 import { Spinner } from '@/components/ui/spinner'
@@ -9,6 +10,7 @@ import {
   SaveStatus,
 } from '@/features/editor/components/collab-status'
 import { useCollabSession } from '@/features/editor/use-collab-session'
+import { BoardPresence } from '../board-presence'
 import { RoadmapStore } from '../roadmap-store'
 import { RoadmapFrame } from './roadmap-frame'
 import StaticRoadmap from './static-roadmap'
@@ -25,7 +27,7 @@ export default function RoadmapBoard({
   documentId: string
 }) {
   const { session, snapshot } = useCollabSession(workspaceId, documentId)
-  const { phase, canEdit, status, doc, generation, people } = snapshot
+  const { phase, canEdit, status, doc, awareness, generation, people } = snapshot
 
   if (phase.kind === 'closed') return <ClosedNotice reason={phase.reason} />
 
@@ -56,6 +58,7 @@ export default function RoadmapBoard({
         key={generation}
         documentId={documentId}
         doc={doc}
+        awareness={awareness}
         editable={canEdit && phase.kind === 'ready'}
         seed={phase.kind === 'seeding' ? phase.content : undefined}
         onSeeded={() => session.markSeeded()}
@@ -71,6 +74,7 @@ export default function RoadmapBoard({
 interface LiveBoardProps {
   documentId: string
   doc: Y.Doc
+  awareness: Awareness
   editable: boolean
   /** Stored content this client must load into the empty live document. */
   seed: unknown
@@ -78,9 +82,18 @@ interface LiveBoardProps {
   children: ReactNode
 }
 
-function LiveBoard({ documentId, doc, editable, seed, onSeeded, children }: LiveBoardProps) {
-  // Mounted per Yjs document (key={generation}), so the store never needs to change.
+function LiveBoard({
+  documentId,
+  doc,
+  awareness,
+  editable,
+  seed,
+  onSeeded,
+  children,
+}: LiveBoardProps) {
+  // Mounted per Yjs document (key={generation}), so these never need to change.
   const [store] = useState(() => new RoadmapStore(doc))
+  const [presence] = useState(() => new BoardPresence(awareness))
   const { board, canUndo, canRedo } = useSyncExternalStore(store.subscribe, store.getSnapshot)
 
   const seeded = useEffectEvent(onSeeded)
@@ -95,6 +108,7 @@ function LiveBoard({ documentId, doc, editable, seed, onSeeded, children }: Live
       documentId={documentId}
       board={board}
       store={editable ? store : null}
+      presence={presence}
       canUndo={canUndo}
       canRedo={canRedo}
     >
