@@ -121,6 +121,18 @@ def test_finalize_offers_buttons_only_to_editors():
     assert finalize(write)["actions"] == ["create_document"]
 
 
+def test_typed_answers_can_be_inserted_only_when_they_are_text_for_the_document():
+    def actions(answer: str, **document) -> list[str]:
+        state = make_state(card=None)
+        state["document"] = state["document"].model_copy(update=document)
+        state["messages"] += [AIMessage(answer)]
+        return finalize(state)["actions"]
+
+    assert actions("Tom writes the release notes.") == []
+    assert actions("<for_document>\nWe launch in May.") == ["insert"]
+    assert actions("<for_document>\nWe launch in May.", can_edit=False) == []
+
+
 def test_roadmaps_are_explained_and_take_no_text_answers():
     roadmap = {"id": "d", "title": "T", "type": "ROADMAP", "text": "- Docker", "canEdit": True}
     state = make_state(card="next_steps", document=roadmap)
@@ -153,7 +165,7 @@ def test_finalize_offers_a_proposed_document_with_its_title():
         AIMessage("May."),
     ]
     result = finalize(later)
-    assert result["actions"] == ["insert"]
+    assert result["actions"] == []
     assert result["proposed_title"] is None
 
 

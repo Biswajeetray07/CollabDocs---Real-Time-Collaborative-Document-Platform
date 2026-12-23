@@ -8,6 +8,7 @@ from langchain_core.messages import AIMessage
 
 from app.cache import AnswerCache
 from app.graph.build import ANSWER_NODES
+from app.graph.prompts import FOR_DOCUMENT
 from app.graph.state import initial_state
 from app.graph.tools import ToolContext
 from app.models import choice_of, label_of
@@ -29,12 +30,15 @@ PROBLEMS = {
 
 
 class ThinkFilter:
-    """Removes <think>...</think> reasoning from streamed text, even when a tag is split across chunks."""
+    """Removes <think>...</think> reasoning and the mark for document text from streamed text, even
+    when a tag is split across chunks."""
 
     OPEN, CLOSE = "<think>", "</think>"
+    MARKS = (FOR_DOCUMENT, FOR_DOCUMENT.replace("<", "</"))
 
     def __init__(self) -> None:
         self._buffer = ""
+        self._held = ""  # may be the start of a mark
         self._inside = False
         self._started = False
 
@@ -65,9 +69,15 @@ class ThinkFilter:
     def flush(self) -> str:
         rest = "" if self._inside else self._buffer
         self._buffer = ""
-        return self._emit(rest)
+        return self._emit(rest, last=True)
 
-    def _emit(self, text: str) -> str:
+    def _emit(self, text: str, last: bool = False) -> str:
+        text = self._held + text
+        for mark in self.MARKS:
+            text = text.replace(mark, "")
+        keep = 0 if last else max(_partial_tag_length(text, mark) for mark in self.MARKS)
+        self._held = text[len(text) - keep :]
+        text = text[: len(text) - keep]
         # Drop the blank lines a model leaves after its reasoning, before the answer starts.
         if not self._started:
             text = text.lstrip()

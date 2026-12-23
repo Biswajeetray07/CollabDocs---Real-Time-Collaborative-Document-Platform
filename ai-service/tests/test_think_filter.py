@@ -24,3 +24,10 @@ def test_unclosed_reasoning_is_dropped():
 
 def test_text_that_only_looks_like_a_tag_is_kept():
     assert run(["a <thin", "g> b"]) == "a <thing> b"
+    assert run(["a <for", " b", " <for_doc"]) == "a <for b <for_doc"
+
+
+def test_the_mark_for_document_text_is_removed():
+    assert run(["<think>hm</think><for_", "document>\nWe launch", " in May.</for_document>"]) == (
+        "We launch in May."
+    )

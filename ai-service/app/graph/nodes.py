@@ -21,6 +21,7 @@ from app.graph.prompts import (
     CHAT_PROMPT,
     CUT_OFF,
     EDIT_PROMPT,
+    FOR_DOCUMENT,
     INSERT_PROMPT,
     NO_REFERENCES,
     OUT_OF_LOOKUPS,
@@ -464,7 +465,13 @@ def finalize(state: AgentState) -> dict:
     can_edit = can_insert(state)
     card = SKILL_CARDS.get(state["card"]) if state["card"] else None
     title = None if card else proposed_title(state["messages"])
-    action = card.action if card else ("create_document" if title else "insert")
+    if card:
+        action = card.action
+    elif title:
+        action = "create_document"
+    else:
+        # Most typed questions are only to be read; the model marks text for the document.
+        action = "insert" if FOR_DOCUMENT in str(state["messages"][-1].content) else None
 
     actions: list[str] = []
     if action == "replace" and can_edit:
