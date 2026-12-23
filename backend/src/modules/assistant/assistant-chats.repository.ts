@@ -12,12 +12,14 @@ export interface ChatOwner {
 }
 
 /**
- * PostgreSQL refuses NUL characters and halves of an emoji in JSON. Both turn up in text pasted
- * from PDFs or cut to a length.
+ * PostgreSQL refuses NUL characters in text, and also halves of an emoji in JSON. Both turn up in
+ * text pasted from PDFs or cut to a length.
  */
+const storableText = (text: string) => text.replaceAll("\0", "").replace(/\p{Surrogate}/gu, "");
+
 function storable(messages: SaveAssistantChatInput["messages"]): Prisma.InputJsonValue {
   const json = JSON.stringify(messages, (_key, value: unknown) =>
-    typeof value === "string" ? value.replaceAll("\0", "").replace(/\p{Surrogate}/gu, "") : value,
+    typeof value === "string" ? storableText(value) : value,
   );
   return JSON.parse(json) as Prisma.InputJsonValue;
 }
@@ -44,7 +46,8 @@ export class AssistantChatRepository {
    * it was saved or deleted by another tab since.
    */
   async save(id: string, owner: ChatOwner, chat: SaveAssistantChatInput): Promise<number | null> {
-    const { title, revision } = chat;
+    const { revision } = chat;
+    const title = storableText(chat.title);
     const messages = storable(chat.messages);
 
     if (revision > 0) {

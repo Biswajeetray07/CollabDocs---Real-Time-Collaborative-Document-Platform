@@ -78,13 +78,14 @@ describe("Saved assistant chats (real database)", () => {
     expect(await assistantChatRepository.save(id, ann, chat("Too late", 2))).toBeNull();
   }, 30_000);
 
-  it("saves text with characters PostgreSQL does not accept in JSON", async () => {
+  it("saves text with characters PostgreSQL does not accept", async () => {
     const id = randomUUID();
     const halfEmoji = "👍".slice(0, 1);
 
     await assistantChatRepository.save(id, ann, chat(`From\0 a PDF 👍 cut ${halfEmoji}`));
 
     const saved = await assistantChatRepository.find(id, ann);
+    expect(saved?.title).toBe("From a PDF 👍 cut ");
     expect(saved?.messages).toEqual([{ id: "m1", role: "user", content: "From a PDF 👍 cut " }]);
   }, 30_000);
 });
