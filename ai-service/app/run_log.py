@@ -24,7 +24,8 @@ class RunRecord:
     tool_calls: int = 0
     ttft_ms: int | None = None  # time to the first text the user sees
     total_ms: int | None = None
-    outcome: str = "cancelled"  # done | cache_hit | error | timeout | interrupted | cancelled
+    # done | cache_hit | error | timeout | interrupted | unavailable (the chosen model) | cancelled
+    outcome: str = "cancelled"
     cache_hit_rate: float | None = None
     _started: float = field(default_factory=time.monotonic, repr=False)
 

@@ -24,6 +24,7 @@ import {
   replaceSelection,
   type EditResult,
 } from '../editor-bridge'
+import { models } from '../model-choice'
 import type { AssistantMessage, Rating } from '../types'
 import { CreateDocumentForm } from './create-document-form'
 import { EditsCard } from './edits-card'
@@ -55,6 +56,8 @@ interface AssistantMessageViewProps {
   /** The latest answer: it can be asked again. */
   isLast: boolean
   onRegenerate: () => void
+  /** Asks again with Auto, when the chosen model could not answer. */
+  onAskAuto: () => void
   onRate: (rating: Rating) => void
   /** Marks the answer's changes in the document. */
   onShowEdits: () => EditResult
@@ -67,6 +70,7 @@ export function AssistantMessageView({
   workspaceId,
   isLast,
   onRegenerate,
+  onAskAuto,
   onRate,
   onShowEdits,
   onAnswer,
@@ -204,6 +208,11 @@ export function AssistantMessageView({
 
         {(finished || status === 'error') && (
           <div className="flex flex-wrap items-center gap-1">
+            {isLast && message.canAskAuto && (
+              <Button size="sm" variant="secondary" onClick={onAskAuto}>
+                Ask again with Auto
+              </Button>
+            )}
             {finished && content && actions.includes('replace') && replaceTarget && (
               <Button
                 size="sm"
@@ -301,6 +310,11 @@ export function AssistantMessageView({
                   <ThumbDownIcon className="size-4" />
                 </IconButton>
               </>
+            )}
+            {message.model && (
+              <span className="ml-1 text-micro text-ink-faint">
+                Answered by {models[message.model].label}
+              </span>
             )}
           </div>
         )}

@@ -26,6 +26,7 @@ class Models(NamedTuple):
     agent: Runnable  # the agent, with the tools bound
     agent_final: Runnable  # the agent without tools, for its last answer
     card_tools: Mapping[str, Runnable]  # by tool: for cards answered with that tool, reasoning off
+    groq: Mapping[str, Runnable] = {}  # by id in the menu (app/models.py)
 
 
 def build_graph(models: Models):
@@ -33,12 +34,13 @@ def build_graph(models: Models):
     START -> route_request -> skill (card)                         -> finalize -> END
                            -> fetch_context -> skill (data card)   -> finalize -> END
                            -> agent <-> tools (typed question)     -> finalize -> END
-    Cards answered with a tool take the agent's path too. A proposal or question goes from tools to finalize:
+    Cards answered with a tool take the agent's path too. A typed question to one of Groq's models
+    takes the skill path: a single call without tools. A proposal or question goes from tools to finalize:
     the next step is the user's, and their decision or answer comes with their next message.
     """
     graph = StateGraph(AgentState)
     graph.add_node("fetch_context", fetch_context)
-    graph.add_node("skill", make_skill_node(models.cards))
+    graph.add_node("skill", make_skill_node(models.cards, models.groq))
     graph.add_node(
         "agent", make_agent_node(models.agent, models.agent_final, models.card_tools)
     )

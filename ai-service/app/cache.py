@@ -24,7 +24,7 @@ class AnswerCache:
         self.ttl_seconds = ttl_seconds
         self.max_entries = max_entries
         self._clock = clock
-        self._entries: OrderedDict[str, tuple[float, str, list[str]]] = OrderedDict()
+        self._entries: OrderedDict[str, tuple[float, str, list[str], str | None]] = OrderedDict()
         self.hits = 0
         self.misses = 0
 
@@ -43,17 +43,18 @@ class AnswerCache:
         payload["prompt_version"] = PROMPT_VERSION
         return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
-    def get(self, key: str) -> tuple[str, list[str]] | None:
+    def get(self, key: str) -> tuple[str, list[str], str | None] | None:
+        """The text, its buttons and the model that wrote it."""
         entry = self._entries.get(key)
         if entry is None or entry[0] < self._clock():
             self._entries.pop(key, None)
             self.misses += 1
             return None
         self.hits += 1
-        return entry[1], entry[2]
+        return entry[1], entry[2], entry[3]
 
-    def put(self, key: str, text: str, actions: list[str]) -> None:
-        self._entries[key] = (self._clock() + self.ttl_seconds, text, actions)
+    def put(self, key: str, text: str, actions: list[str], model: str | None = None) -> None:
+        self._entries[key] = (self._clock() + self.ttl_seconds, text, actions, model)
         self._entries.move_to_end(key)
         while len(self._entries) > self.max_entries:
             self._entries.popitem(last=False)

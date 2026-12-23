@@ -17,6 +17,8 @@ from app.graph.prompts import (
     AGENT_PROMPT,
     BLOG_AGENT_PROMPT,
     BLOG_PROMPT,
+    CHAT_INSERT_PROMPT,
+    CHAT_PROMPT,
     CUT_OFF,
     EDIT_PROMPT,
     INSERT_PROMPT,
@@ -48,11 +50,16 @@ from app.graph.tools import (
     tool_context,
     version_text,
 )
-from app.resilience import AnswerInterrupted
+from app.models import GROQ_MAX_CHARS, GROQ_MODELS, auto_order
+from app.resilience import AnswerInterrupted, ModelUnavailable
 from app.schemas import DocumentContext
 
 # Rounds of tool calls the agent may make before it must answer with what it has.
 MAX_TOOL_ROUNDS = 5
+
+# What Groq's models get of the conversation, and of the text on each side of a selection.
+GROQ_HISTORY = 6
+AROUND_SELECTION = 1_000
 
 
 def document_context(
@@ -169,15 +176,39 @@ def skill_messages(state: AgentState) -> list[AnyMessage]:
     return [system_message(state), *state["messages"][:-1], card_instruction(state, card)]
 
 
+def near_selection(document: DocumentContext) -> DocumentContext:
+    """The document with only the text around the selection, or its start if that is not found."""
+    selection = document.selection or ""
+    start = max(document.text.find(selection[:100]), 0)
+    text = document.text[max(start - AROUND_SELECTION, 0) : start + len(selection) + AROUND_SELECTION]
+    return document.model_copy(update={"text": text})
+
+
+def groq_messages(state: AgentState) -> list[AnyMessage]:
+    """The same request made short: Groq's limits are small. Typed questions are answered without
+    tools, so earlier tool calls are left out."""
+    card = SKILL_CARDS.get(state["card"] or "")
+    if card and card.needs == "selection":
+        state = {**state, "document": near_selection(state["document"])}
+    *earlier, asked = state["messages"]
+    said = [m for m in earlier if m.content and not isinstance(m, ToolMessage)]
+    extra = ""
+    if card is None:
+        extra = CHAT_PROMPT + (CHAT_INSERT_PROMPT if can_insert(state) else "")
+    question = card_instruction(state, card) if card else asked
+    return [system_message(state, extra), *said[-GROQ_HISTORY:], question]
+
+
 def route_request(state: AgentState) -> Literal["skill", "fetch_context", "agent"]:
     """
     Cards with a fixed task take the skill path, loading workspace data first when they need it
     (comments, versions); typed questions go to the agent, which looks things up itself. So do
-    the cards answered by calling a tool.
+    the cards answered by calling a tool. Groq's models have no tools: once one of them is
+    chosen, everything takes the skill path.
     """
     card = SKILL_CARDS.get(state["card"] or "")
     if card is None or card.tool:
-        return "agent"
+        return "skill" if state["model"] in GROQ_MODELS else "agent"
     return "fetch_context" if card.context else "skill"
 
 
@@ -209,9 +240,46 @@ async def fetch_context(state: AgentState, config: RunnableConfig) -> dict:
     return {"card_context": loaded}
 
 
-def make_skill_node(llm: Runnable):
+async def ask_groq(
+    state: AgentState, groq: Mapping[str, Runnable], config: RunnableConfig
+) -> AnyMessage | None:
+    """
+    The answer of the chosen Groq model, or with Auto of the first one that can answer. None
+    leaves it to NVIDIA. A model the user chose is never replaced: ModelUnavailable says why it
+    cannot answer.
+    """
+    chosen = state["model"] if state["model"] in GROQ_MODELS else None
+    if chosen is None and state["model"] != "auto":
+        return None
+    card = SKILL_CARDS.get(state["card"] or "")
+    if chosen and card and card.tool:
+        raise ModelUnavailable(f"{chosen} has no tools", "unsupported")
+    if chosen and chosen not in groq:
+        raise ModelUnavailable("GROQ_API_KEY is not set")
+
+    messages = groq_messages(state)
+    if sum(len(message.content) for message in messages) > GROQ_MAX_CHARS:
+        if chosen:
+            raise ModelUnavailable(f"The request is too long for {chosen}", "too_long")
+        return None
+    for model in [chosen] if chosen else auto_order(state["card"]):
+        if model not in groq:
+            continue
+        try:
+            return await groq[model].ainvoke(messages, config)
+        except ModelUnavailable:
+            if chosen:
+                raise
+    return None
+
+
+def make_skill_node(llm: Runnable, groq: Mapping[str, Runnable] | None = None):
+    """Answers with one call: by a Groq model if it can, otherwise by `llm`."""
+
     async def skill(state: AgentState, config: RunnableConfig) -> dict:
-        reply = await llm.ainvoke(skill_messages(state), config)
+        reply = await ask_groq(state, groq or {}, config)
+        if reply is None:
+            reply = await llm.ainvoke(skill_messages(state), config)
         return {"messages": [reply]}
 
     return skill

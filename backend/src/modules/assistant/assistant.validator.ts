@@ -59,6 +59,8 @@ export const assistantChatSchema = z
     tone: z.enum(["formal", "casual", "friendly", "confident"]).nullable().optional(),
     messages: z.array(messageSchema).min(1).max(20),
     document: documentSchema.nullable().optional(),
+    // The model chosen in the panel; the same ids as in ai-service/app/models.py.
+    model: z.enum(["auto", "gpt-oss-20b", "qwen", "gpt-oss-120b", "nvidia"]).optional(),
     // "Ask again": the AI service writes a new answer instead of reusing a cached one.
     fresh: z.boolean().optional(),
   })

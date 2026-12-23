@@ -8,6 +8,7 @@ import type { ProposedSubtopic } from '@/features/roadmap/proposal'
 import { getErrorMessage } from '@/lib/api/api-error'
 import { sendFeedback, streamAssistant } from './api'
 import { showInDocument, type CapturedDocument, type EditResult } from './editor-bridge'
+import { chosenModel, lockModel, type ModelId } from './model-choice'
 import type {
   AnswerEdit,
   AnswerReferences,
@@ -79,7 +80,7 @@ export class AssistantChat {
   getSnapshot = () => this.state
 
   /** `fresh` asks for a new answer rather than a cached one ("Ask again"). */
-  send(input: AssistantInput, fresh = false): void {
+  send(input: AssistantInput, fresh = false, model: ModelId = chosenModel()): void {
     if (this.state.busy) return
 
     if (input.document?.type === 'RESUME') this.hidesDetails = true
@@ -132,6 +133,7 @@ export class AssistantChat {
         ...history,
         { role: 'user' as const, content: hide(input.text).slice(0, MAX_CONTENT) },
       ].slice(-MAX_HISTORY),
+      model,
       ...(fresh ? { fresh: true } : {}),
     }
     void this.run(answer.id, body, input)
@@ -140,9 +142,9 @@ export class AssistantChat {
   /**
    * Asks the last question again. A typed question is asked about the document as it is `now`
    * (it may have changed since), and so are a paper's own cards; other cards keep the selection
-   * they were run on.
+   * they were run on. `model` answers it in place of the chosen one.
    */
-  regenerate(now: CapturedDocument | null): void {
+  regenerate(now: CapturedDocument | null, model?: ModelId): void {
     if (this.state.busy) return
     const { messages } = this.state
     for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -152,7 +154,7 @@ export class AssistantChat {
         const readsAnew = !input.card || READS_ANEW.has(input.card)
         const sameDocument = readsAnew && now?.document?.id === input.document?.id
         this.set({ messages: messages.slice(0, index) })
-        this.send(sameDocument && now ? { ...input, ...now } : input, true)
+        this.send(sameDocument && now ? { ...input, ...now } : input, true, model)
         return
       }
     }
@@ -225,6 +227,8 @@ export class AssistantChat {
 
   private apply(id: string, event: AssistantEvent, input: AssistantInput): void {
     const restore = (text: string) => this.details.restore(text)
+    const problem = event.type === 'error' ? event.problem : undefined
+    const free = problem?.reason === 'limit' && lockModel(problem.model, problem.retryAfter ?? 60)
     this.patch(id, (answer) => {
       switch (event.type) {
         case 'text':
@@ -251,10 +255,15 @@ export class AssistantChat {
             })),
           }
         case 'error':
-          return { ...answer, status: 'error', error: event.message }
+          return {
+            ...answer,
+            status: 'error',
+            error: free ? `${event.message} Available again ${free}.` : event.message,
+            canAskAuto: problem !== undefined && problem.model !== 'nvidia',
+          }
         case 'done':
           return answer.status === 'streaming'
-            ? { ...answer, status: 'done', runId: event.runId }
+            ? { ...answer, status: 'done', runId: event.runId, model: event.model }
             : answer
       }
     })

@@ -17,6 +17,7 @@ import {
 } from '@/components/icons'
 import { SidePanel } from '@/components/layout/side-panel'
 import { IconButton } from '@/components/ui/button'
+import { Notice } from '@/components/ui/notice'
 import { blogKey } from '@/features/blog/hooks'
 import type { BlogDetails } from '@/features/blog/types'
 import { documentKeys, useDocument } from '@/features/documents/queries'
@@ -35,9 +36,11 @@ import {
   subscribeActiveDocument,
   type ActiveDocument,
 } from '../editor-bridge'
+import { chooseModel, models, useModelChoice } from '../model-choice'
 import type { AssistantInput, Tone } from '../types'
 import { AssistantMessageView } from './assistant-message'
 import { CardGrid } from './card-grid'
+import { ModelMenu } from './model-menu'
 
 /** Matches the backend's limit on one message. */
 const MAX_INPUT = 8_000
@@ -89,6 +92,9 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
   const [{ messages, busy }, chat] = useAssistantChat(workspaceId)
   const openDocument = useSyncExternalStore(subscribeActiveDocument, getActiveDocument)
   const queryClient = useQueryClient()
+  const { chosen, locked } = useModelChoice()
+  /** When the chosen model can be used again, once it has reached its limit. */
+  const lockedUntil = locked[chosen]
   const [useDocumentText, setUseDocumentText] = useState(true)
   const [text, setText] = useState('')
   const [pendingCard, setPendingCard] = useState<AssistantCard | null>(null)
@@ -166,7 +172,7 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
 
   function submit(event?: FormEvent) {
     event?.preventDefault()
-    if (!content || content.length > MAX_INPUT || busy) return
+    if (!content || content.length > MAX_INPUT || busy || lockedUntil) return
     send({ text: (pendingCard?.prefix ?? '') + content, card: pendingCard?.card ?? null })
     setText('')
     setPendingCard(null)
@@ -183,7 +189,7 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
     <CardGrid
       place={place}
       canEdit={document?.canEdit ?? false}
-      disabled={busy}
+      disabled={busy || lockedUntil !== undefined}
       onRun={runCard}
       onFill={fillCard}
       onImport={() => setImporting(true)}
@@ -244,6 +250,7 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
               workspaceId={workspaceId}
               isLast={index === messages.length - 1 && !busy}
               onRegenerate={() => chat.regenerate(capture())}
+              onAskAuto={() => chat.regenerate(capture(), 'auto')}
               onRate={(rating) => chat.rate(message.id, rating)}
               onShowEdits={() => chat.showEdits(message.id)}
               onAnswer={(answer) => send({ text: answer })}
@@ -266,6 +273,15 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
             </button>
             {showCards && cards}
           </>
+        )}
+
+        {lockedUntil && (
+          <Notice tone="warning">
+            {models[chosen].label} has reached its limit. Available again {lockedUntil}.{' '}
+            <button type="button" onClick={() => chooseModel('auto')}>
+              Switch to Auto
+            </button>
+          </Notice>
         )}
 
         {pendingCard && (
@@ -298,15 +314,16 @@ export default function AssistantChatPanel({ workspaceId, active, onClose }: Ass
               type="submit"
               label="Send"
               variant="primary"
-              disabled={!content || content.length > MAX_INPUT}
+              disabled={!content || content.length > MAX_INPUT || lockedUntil !== undefined}
             >
               <SendIcon className="size-4" />
             </IconButton>
           )}
         </div>
+        <ModelMenu />
         <p className="text-micro text-ink-faint">
-          Answers are written by AI and can be wrong. What you send is processed by NVIDIA's AI
-          service.
+          Answers are written by AI and can be wrong. What you send is processed by the AI services
+          of Groq or NVIDIA.
         </p>
       </form>
 

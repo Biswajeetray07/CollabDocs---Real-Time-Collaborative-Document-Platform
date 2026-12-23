@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import math
 from collections.abc import AsyncIterator
 
 from langchain_core.messages import AIMessage
@@ -9,11 +10,22 @@ from app.cache import AnswerCache
 from app.graph.build import ANSWER_NODES
 from app.graph.state import initial_state
 from app.graph.tools import ToolContext
-from app.resilience import AnswerInterrupted
+from app.models import choice_of, label_of
+from app.resilience import AnswerInterrupted, ModelUnavailable
 from app.run_log import RunRecord
 from app.schemas import ChatRequest
 
 logger = logging.getLogger("ai_service")
+
+UNAVAILABLE = "The assistant is unavailable right now. Please try again."
+
+# Why the model the user chose did not answer, by ModelUnavailable.reason.
+PROBLEMS = {
+    "limit": "{model} has reached its limit for now.",
+    "too_long": "This is too long for {model}. Auto and NVIDIA can read more.",
+    "unsupported": "{model} can't do this. It needs Auto or NVIDIA.",
+    "down": "{model} isn't answering right now.",
+}
 
 
 class ThinkFilter:
@@ -73,6 +85,20 @@ def _partial_tag_length(text: str, tag: str) -> int:
 
 def sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+def _done(run: RunRecord) -> str:
+    """The last event: the run id for feedback, and which model of the menu answered."""
+    return sse("done", {"runId": run.run_id, **({"model": choice_of(run.model)} if run.model else {})})
+
+
+def _problem(choice: str, error: ModelUnavailable) -> str:
+    """The error event for a chosen model that could not answer, with when it can again."""
+    problem: dict = {"model": choice, "reason": error.reason}
+    if error.retry_after is not None:
+        problem["retryAfter"] = math.ceil(error.retry_after)
+    message = PROBLEMS[error.reason].format(model=label_of(choice))
+    return sse("error", {"message": message, "problem": problem})
 
 
 def _chunk_text(chunk: AIMessage) -> str:
@@ -136,7 +162,8 @@ async def stream_chat(
     Runs the graph and turns it into server-sent events: text*, then actions and done (or error).
     When the agent looks something up, a `step` event is sent for each lookup; any text written
     before it was only the agent thinking aloud, so the panel drops it and the answer starts over.
-    `done` carries the run id, which the panel sends back with 👍/👎 feedback.
+    `done` carries the run id, which the panel sends back with 👍/👎 feedback, and the model that
+    answered. If the model the user chose cannot answer, `error` says why (`problem`).
     Card answers are cached; every request is logged as one run record (without content).
     """
     run = RunRecord(path=f"card:{request.card}" if request.card else "agent")
@@ -146,12 +173,12 @@ async def stream_chat(
             cached = cache.get(cache_key)
             run.cache_hit_rate = cache.hit_rate
             if cached:
-                text, actions = cached
+                text, actions, run.model = cached
                 run.first_text()
                 run.outcome = "cache_hit"
                 yield sse("text", {"text": text})
                 yield sse("actions", {"actions": actions})
-                yield sse("done", {"runId": run.run_id})
+                yield _done(run)
                 return
 
         think = ThinkFilter()
@@ -215,7 +242,7 @@ async def stream_chat(
                 yield sse("error", {"message": "The assistant gave no answer. Please ask again."})
                 return
             if cache_key and "".join(answer).strip():
-                cache.put(cache_key, "".join(answer), actions)
+                cache.put(cache_key, "".join(answer), actions, run.model)
             run.outcome = "done"
             # `title`: the name the agent proposed for a new document (propose_document).
             # `roadmap`: the topics it drafted for the open roadmap (propose_roadmap).
@@ -239,7 +266,7 @@ async def stream_chat(
                 "actions",
                 {"actions": actions, **{name: value for name, value in extras.items() if value}},
             )
-            yield sse("done", {"runId": run.run_id})
+            yield _done(run)
         except TimeoutError:
             run.outcome = "timeout"
             yield sse("error", {"message": "The assistant took too long to answer. Please try again."})
@@ -247,10 +274,17 @@ async def stream_chat(
             logger.warning("Assistant answer interrupted", exc_info=True)
             run.outcome = "interrupted"
             yield sse("error", {"message": "The answer was cut off. Please ask again."})
+        except ModelUnavailable as error:
+            logger.warning("No model could answer: %s", error)
+            run.outcome = "unavailable"
+            if request.model == "auto":
+                yield sse("error", {"message": UNAVAILABLE})
+            else:
+                yield _problem(request.model, error)
         except Exception:
             logger.exception("Assistant request failed")
             run.outcome = "error"
-            yield sse("error", {"message": "The assistant is unavailable right now. Please try again."})
+            yield sse("error", {"message": UNAVAILABLE})
     finally:
         # Also runs when the user stops the answer or closes the panel (outcome "cancelled").
         run.log()

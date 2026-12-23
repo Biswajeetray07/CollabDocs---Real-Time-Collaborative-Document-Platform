@@ -5,6 +5,7 @@ import type { FoundReference } from '@/features/paper/found-reference'
 import type { StructuredText, StructurePart } from '@/features/paper/structure'
 import type { PaperAuthor, PaperFormat } from '@/features/paper/types'
 import type { RoadmapProposal } from '@/features/roadmap/proposal'
+import type { ModelId } from './model-choice'
 
 /** Card ids the AI service knows (ai-service/app/graph/prompts.py SKILL_CARDS). */
 export type CardId =
@@ -135,6 +136,7 @@ export interface AssistantRequest {
   tone?: Tone | null
   messages: { role: 'user' | 'assistant'; content: string }[]
   document?: DocumentContext | null
+  model: ModelId
   /** "Ask again": write a new answer instead of reusing a cached one. */
   fresh?: boolean
 }
@@ -164,9 +166,19 @@ export type AssistantEvent =
       searches?: SourceSearch[]
       questions?: AssistantQuestion[]
     }
-  /** `runId` identifies the answer in the AI service's log; feedback is sent with it. */
-  | { type: 'done'; runId?: string }
-  | { type: 'error'; message: string }
+  /**
+   * `runId` identifies the answer in the AI service's log; feedback is sent with it. `model` is the
+   * one that wrote it.
+   */
+  | { type: 'done'; runId?: string; model?: ModelId }
+  /** `problem`: why the model you chose did not answer, and after how many seconds it can. */
+  | { type: 'error'; message: string; problem?: ModelProblem }
+
+export interface ModelProblem {
+  model: ModelId
+  reason: 'limit' | 'too_long' | 'unsupported' | 'down'
+  retryAfter?: number
+}
 
 /** What a send asks for: the visible message plus what goes with it. */
 export interface AssistantInput {
@@ -194,6 +206,10 @@ export type AssistantMessage =
       steps: string[]
       status: AnswerStatus
       error?: string
+      /** The model you chose could not answer, but Auto can. */
+      canAskAuto?: boolean
+      /** The model that wrote it. */
+      model?: ModelId
       actions: AnswerAction[]
       /** The name the agent proposed for the new document ("Create document"). */
       proposedTitle?: string

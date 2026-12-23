@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
 from app.graph.prompts import SKILL_CARDS, Tone
+from app.models import ModelChoice
 
 
 class CamelModel(BaseModel):
@@ -60,6 +61,8 @@ class ChatRequest(CamelModel):
     tone: Tone | None = None
     messages: list[ChatMessage] = Field(min_length=1, max_length=20)
     document: DocumentContext | None = None
+    # The model chosen in the panel. Only "auto" may be answered by another one.
+    model: ModelChoice = "auto"
     # "Ask again": write a new answer instead of reusing a cached one.
     fresh: bool = False
 

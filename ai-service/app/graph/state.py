@@ -11,6 +11,8 @@ class AgentState(TypedDict):
     messages: Annotated[list[AnyMessage], add_messages]
     card: str | None
     tone: str | None
+    # The model chosen in the panel's menu (app/models.py).
+    model: str
     document: DocumentContext | None
     max_document_chars: int
     # Workspace data a card loaded first (comment threads, changes), for its prompt.
@@ -65,6 +67,7 @@ def initial_state(request: ChatRequest, max_document_chars: int) -> AgentState:
         "messages": conversation(request),
         "card": request.card,
         "tone": request.tone,
+        "model": request.model,
         "document": request.document,
         "max_document_chars": max_document_chars,
         "card_context": "",

@@ -34,6 +34,7 @@ const STREAM = 'event: text\ndata: {"text": "Hi"}\n\nevent: done\ndata: {}\n\n';
 
 const BODY = {
   card: "summarise",
+  model: "qwen",
   messages: [{ role: "user", content: "Summarise this document" }],
   document: {
     id: "00000000-0000-4000-8000-000000000020",
@@ -166,7 +167,12 @@ describe("POST /api/workspaces/:workspaceId/assistant/chat", () => {
   it("rejects a malformed request with 400 before calling the AI service", async () => {
     const tooMany = Array.from({ length: 21 }, () => ({ role: "user", content: "hi" }));
 
-    for (const body of [{ ...BODY, messages: [] }, { ...BODY, messages: tooMany }, { ...BODY, extra: 1 }]) {
+    for (const body of [
+      { ...BODY, messages: [] },
+      { ...BODY, messages: tooMany },
+      { ...BODY, model: "gpt-9" },
+      { ...BODY, extra: 1 },
+    ]) {
       expect((await ask(body)).status).toBe(400);
     }
     expect(received).toBeNull();

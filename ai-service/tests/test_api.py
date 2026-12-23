@@ -13,6 +13,7 @@ from app.config import Settings, get_settings
 from app.graph.build import Models, build_graph
 from app.graph.prompts import PROMPT_VERSION
 from app.main import app, get_cache, get_graph, get_http
+from app.resilience import CircuitBreaker, guarded
 
 TOKEN = "t" * 32
 HEADERS = {"X-Internal-Token": TOKEN}
@@ -127,6 +128,29 @@ def test_model_failure_becomes_an_error_event(client):
     parsed = events(client.post("/chat", json=SUMMARISE, headers=HEADERS))
 
     assert parsed == [("error", {"message": "The assistant is unavailable right now. Please try again."})]
+
+
+def test_a_chosen_model_that_is_full_says_so_and_auto_names_who_answered(client):
+    qwen = GenericFakeChatModel(messages=iter([AIMessage("In May.")]))
+    full = CircuitBreaker("openai/gpt-oss-20b")
+    full.reached_limit(90)
+    groq = {
+        "qwen": guarded(qwen, "qwen/qwen3.8-27b", CircuitBreaker("qwen/qwen3.8-27b")),
+        "gpt-oss-20b": guarded(qwen, "openai/gpt-oss-20b", full),
+    }
+    app.dependency_overrides[get_graph] = lambda: build_graph(Models(qwen, qwen, qwen, {}, groq))
+
+    chosen = client.post("/chat", json={**SUMMARISE, "model": "gpt-oss-20b"}, headers=HEADERS)
+    [(name, data)] = events(chosen)
+    assert (name, data["message"]) == ("error", "GPT-OSS 20B has reached its limit for now.")
+    assert data["problem"] == {"model": "gpt-oss-20b", "reason": "limit", "retryAfter": 90}
+
+    # The second answer comes from the cache, and still says who wrote it.
+    for _ in range(2):
+        parsed = events(client.post("/chat", json=SUMMARISE, headers=HEADERS))
+        assert parsed[-1][1]["model"] == "qwen"
+    unknown = client.post("/chat", json={**SUMMARISE, "model": "gpt-9"}, headers=HEADERS)
+    assert unknown.status_code == 422
 
 
 def test_agent_looks_things_up_as_the_user_and_cites_its_source(client):
