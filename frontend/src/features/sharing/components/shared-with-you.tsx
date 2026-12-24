@@ -27,7 +27,7 @@ export function SharedWithYou() {
   return (
     <section className="flex flex-col gap-3">
       <Eyebrow>Shared with you</Eyebrow>
-      <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {documents.map((document) => (
           <li key={`${document.workspaceId}:${document.documentId}`}>
             <SharedCard
@@ -65,7 +65,7 @@ function SharedCard({
   return (
     <Link
       to={documentUrl(document.workspaceId, document.documentId)}
-      className="flex h-full items-start gap-3 rounded-card bg-canvas p-3 shadow-edge transition-shadow hover:shadow-stock"
+      className="flex h-full items-start gap-3 rounded-card bg-canvas p-4 shadow-edge transition-shadow hover:shadow-stock"
     >
       <span className="flex size-8 shrink-0 items-center justify-center rounded-field bg-sky-wash text-sky-deep">
         <DocumentTypeIcon type={document.type} className="size-4" />

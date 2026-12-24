@@ -5,7 +5,6 @@ import { Dialog } from '@/components/ui/dialog'
 import { TextField } from '@/components/ui/input'
 import { Notice } from '@/components/ui/notice'
 import { SettingsSection } from '@/components/ui/settings-section'
-import { TextLink } from '@/components/ui/text-link'
 import {
   describeError,
   isFieldValidationError,
@@ -25,13 +24,8 @@ export default function WorkspaceSettingsPage() {
   useDocumentTitle('Settings', workspace.name)
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-8">
-      <div className="flex flex-col gap-2">
-        <TextLink to=".." relative="path" className="self-start text-small">
-          Back to {workspace.name}
-        </TextLink>
-        <h1 className="text-title">Workspace settings</h1>
-      </div>
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">
+      <h1 className="text-title">Workspace settings</h1>
 
       <SettingsSection
         title="General"

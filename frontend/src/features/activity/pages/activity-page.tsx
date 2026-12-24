@@ -18,7 +18,7 @@ export default function ActivityPage() {
   const events = useMemo(() => pages?.flatMap((page) => page.items) ?? [], [pages])
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-8">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">
       <div className="flex min-w-0 flex-col gap-2">
         <h1 className="text-title">Activity</h1>
         <p className="text-small text-ink-muted">

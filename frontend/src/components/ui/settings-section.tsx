@@ -36,7 +36,8 @@ export function SettingsSection({
         </h2>
         <div className="text-small text-ink-muted">{description}</div>
       </div>
-      <div className="min-w-0">{children}</div>
+      {/* Fields stay a comfortable length however wide the page is. */}
+      <div className="max-w-xl min-w-0">{children}</div>
     </section>
   )
 }
