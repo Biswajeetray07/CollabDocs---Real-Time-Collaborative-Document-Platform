@@ -8,6 +8,7 @@ import { errorHandler } from "./middleware/error.middleware.js";
 import { securityHeaders } from "./middleware/security-headers.middleware.js";
 import { NotFoundError } from "./errors/app.error.js";
 import { frontendRouter } from "./lib/frontend.js";
+import { requestTiming } from "./lib/request-timing.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { userRouter } from "./modules/user/user.routes.js";
 import { workspaceRouter } from "./modules/workspace/workspace.routes.js";
@@ -64,6 +65,7 @@ app.get("/health", (req, res) => {
 });
 
 // API Routes
+app.use("/api", requestTiming);
 app.use("/api/auth", authRouter);
 app.use("/api/users", userRouter);
 app.use("/api/workspaces", workspaceRouter);

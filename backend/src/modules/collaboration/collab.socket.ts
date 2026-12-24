@@ -1,5 +1,6 @@
 import type { Socket } from "socket.io";
 import { logger } from "../../lib/logger.js";
+import { measure } from "../../lib/request-timing.js";
 import { recentDocumentService } from "../recent-documents/recent-document.service.js";
 import { safeAck, type SocketResponse } from "../workspace-chat/workspace-chat.socket.js";
 import {
@@ -100,7 +101,11 @@ export function registerCollaborationSocketHandlers(
     const { documentId, stateVector } = parsed.data;
 
     try {
-      const outcome = await sessions.join(client, documentId, stateVector);
+      const outcome = await measure(async (report) => {
+        const result = await sessions.join(client, documentId, stateVector);
+        report(`doc:join ${result.status}`);
+        return result;
+      });
       switch (outcome.status) {
         case "JOINED":
           logger.info(
