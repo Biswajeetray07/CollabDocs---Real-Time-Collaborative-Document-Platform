@@ -3,6 +3,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import { env } from "../config/env.js";
 import { logger } from "./logger.js";
+import { countDatabaseCall, countNewConnection } from "./request-timing.js";
 
 const { Pool } = pg;
 
@@ -28,6 +29,16 @@ pool.on("error", (err) => {
     { err: err.message },
     "PostgreSQL pool client encountered an idle connection error",
   );
+});
+
+// Counts what each request asks of the database, for its line in the log (request-timing.ts)
+pool.on("connect", (client) => {
+  countNewConnection();
+  const { query } = client;
+  client.query = ((...args: unknown[]) => {
+    countDatabaseCall();
+    return Reflect.apply(query, client, args) as unknown;
+  }) as typeof client.query;
 });
 
 /**
