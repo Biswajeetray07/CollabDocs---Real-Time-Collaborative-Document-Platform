@@ -1,75 +1,47 @@
-# React + TypeScript + Vite
+# CollabDocs: frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The web app of [CollabDocs](../README.md): the live editor, the roadmap board and every other screen.
 
-Currently, two official plugins are available:
+**Built with:** React 19, TypeScript, Vite, Tailwind CSS 4, TipTap, Yjs, React Flow, TanStack Query and React Router.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## How the code is organised
 
-## React Compiler
+| Where | What is there |
+|---|---|
+| `src/app/` | Routing, page guards and error pages |
+| `src/components/` | Shared interface components |
+| `src/features/` | One folder per feature, with its screens, API calls and logic |
+| `src/lib/` | Small shared helpers |
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Some features to start with:
 
-## Expanding the ESLint configuration
+| Feature | What it does |
+|---|---|
+| `editor/` | The text editor: live session, cursors, suggested edits, Word and Markdown export |
+| `roadmap/` | The visual board, with teammates' pointers and drags shown live |
+| `paper/` | Citations, BibTeX, equations, numbering and LaTeX export |
+| `resume/` | Structured entries, quality checks and hiding private details from the AI |
+| `assistant/` | The AI panel, live drafts and saved chats |
+| `realtime/` | The shared Socket.IO connection and its status |
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+**Two kinds of data:** the text of an open document lives in Yjs, so edits show at once and merge with other people's. Data loaded from the API, such as folders, members and comments, is kept by TanStack Query.
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+## Run it
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+Start the [backend](../backend/README.md) first. The development server passes `/api` and live connections on to `http://localhost:5000`.
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```bash
+npm ci
+npm run dev                 # http://localhost:5173
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+## Commands
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+| Command | What it does |
+|---|---|
+| `npm run dev` | Starts the development server |
+| `npm run lint` | Checks the code with ESLint |
+| `npx vitest run` | Runs the tests |
+| `npm run build` | Checks the types and builds into `dist/` |
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
+In production the backend serves the built files, so the app and the API share one address.
