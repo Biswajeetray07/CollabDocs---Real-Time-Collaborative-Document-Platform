@@ -33,7 +33,7 @@ export default function FolderPage() {
   const documents = tree.childDocuments.get(folder.id)?.length ?? 0
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">
       {/* The path to it is in the top bar. */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">

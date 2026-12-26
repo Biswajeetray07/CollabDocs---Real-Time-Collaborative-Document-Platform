@@ -7,15 +7,25 @@ interface EmptyStateProps {
   description?: ReactNode
   /** Usually one button that resolves the empty state ("Create a workspace"). */
   action?: ReactNode
+  /** Inside a card already: draws no card of its own. */
+  plain?: boolean
   className?: string
 }
 
 /** What a list or page shows when there is nothing in it yet. */
-export function EmptyState({ icon, title, description, action, className }: EmptyStateProps) {
+export function EmptyState({
+  icon,
+  title,
+  description,
+  action,
+  plain = false,
+  className,
+}: EmptyStateProps) {
   return (
     <div
       className={cn(
-        'flex flex-col items-center gap-3 rounded-card bg-canvas px-6 py-12 text-center shadow-edge',
+        'flex flex-col items-center gap-3 px-6 py-12 text-center',
+        !plain && 'rounded-card bg-canvas shadow-edge',
         className,
       )}
     >

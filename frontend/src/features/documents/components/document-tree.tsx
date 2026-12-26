@@ -126,7 +126,13 @@ function Level({ tree, parent, depth, isOpen, setOpen, onNavigate }: LevelProps)
         />
       ))}
       {documents.map((document) => (
-        <DocumentNode key={document.id} document={document} depth={depth} onNavigate={onNavigate} />
+        <DocumentNode
+          key={document.id}
+          document={document}
+          depth={depth}
+          besideFolders={depth > 0 || folders.length > 0}
+          onNavigate={onNavigate}
+        />
       ))}
     </>
   )
@@ -210,10 +216,13 @@ function FolderNode({
 function DocumentNode({
   document,
   depth,
+  besideFolders,
   onNavigate,
 }: {
   document: DocumentItem
   depth: number
+  /** False when the tree has no folders: documents then line up with the navigation above. */
+  besideFolders: boolean
   onNavigate: () => void
 }) {
   const { workspaceId } = useDocumentActions()
@@ -223,9 +232,9 @@ function DocumentNode({
   return (
     <li>
       <Row isDragging={isDragging}>
-        {/* The chevron column stays empty for documents, so names line up with folders. */}
+        {/* Beside folders, the chevron column stays empty, so names line up with theirs. */}
         <div className="flex min-w-0 flex-1 items-center gap-0.5" style={indentStyle(depth)}>
-          <span className="size-6 shrink-0" />
+          {besideFolders && <span className="size-6 shrink-0" />}
           <TreeLink
             to={documentUrl(workspaceId, document.id)}
             icon={<DocumentTypeIcon type={document.type} className="size-4" />}

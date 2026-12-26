@@ -1,11 +1,11 @@
 import { Link } from 'react-router'
 import { Avatar } from '@/components/ui/avatar'
-import { Eyebrow } from '@/components/ui/eyebrow'
+import { Tile } from '@/components/ui/tile'
 import { useMembers } from '../queries'
 
 const SHOWN = 5
 
-/** Overview panel: the first few members' avatars, the count, and a link to the full list. */
+/** Overview tile: the first few members' avatars, the count, and a link to the full list. */
 export function MembersPreview({
   workspaceId,
   count,
@@ -22,17 +22,18 @@ export function MembersPreview({
   const more = total - shown.length
 
   return (
-    <section className="flex flex-col gap-3 rounded-card bg-canvas p-5 shadow-edge">
-      <div className="flex items-center justify-between gap-3">
-        <Eyebrow>Members</Eyebrow>
+    <Tile
+      title="Members"
+      action={
         <Link
           to="members"
           className="rounded-chip text-small font-medium text-ink-strong underline decoration-sky decoration-[1.5px] underline-offset-4 hover:decoration-sky-deep"
         >
           {linkLabel}
         </Link>
-      </div>
-      <div className="flex items-center gap-3">
+      }
+    >
+      <div className="flex flex-1 items-center gap-3 px-4 pb-4">
         {shown.length > 0 && (
           <div className="flex -space-x-2">
             {shown.map((member) => (
@@ -55,6 +56,6 @@ export function MembersPreview({
           {total} member{total === 1 ? '' : 's'}
         </span>
       </div>
-    </section>
+    </Tile>
   )
 }

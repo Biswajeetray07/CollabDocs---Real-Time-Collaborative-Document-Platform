@@ -709,7 +709,8 @@ function TopBar({
       {/* Where you are: workspace (with the switcher) / folders / page */}
       <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
         <ol className="flex min-w-0 items-center">
-          <li className="flex min-w-0 items-center">
+          {/* Pulled left by its own padding, so its icon lines up with the page below. */}
+          <li className="flex min-w-0 items-center lg:-ml-1">
             <WorkspaceSwitcher />
           </li>
           {workspaceId ? (

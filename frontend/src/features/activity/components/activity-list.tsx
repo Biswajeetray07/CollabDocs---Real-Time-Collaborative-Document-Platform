@@ -82,7 +82,7 @@ function ActivityItem({
 
   const content = (
     <>
-      <span className="relative mt-0.5 shrink-0">
+      <span className={cn('relative shrink-0', text.detail && 'mt-0.5')}>
         <Avatar id={text.who?.id ?? event.id} name={text.who?.name ?? null} />
         <span
           aria-hidden="true"
@@ -108,11 +108,15 @@ function ActivityItem({
           </span>
         )}
       </span>
-      <TimeAgo iso={event.createdAt} />
+      <TimeAgo iso={event.createdAt} className={text.detail ? 'mt-0.5' : undefined} />
     </>
   )
 
-  const row = 'flex items-start gap-3 rounded-field px-2 py-2'
+  // One line of text sits level with the middle of the avatar; two lines start at its top.
+  const row = cn(
+    'flex gap-3 rounded-field px-2 py-2',
+    text.detail ? 'items-start' : 'items-center',
+  )
   if (!link) return <div className={row}>{content}</div>
   return (
     <Link
@@ -131,13 +135,13 @@ function ActivityItem({
 }
 
 /** "5m", "3h", "2d", then the date; the exact time on hover. Updates once a minute. */
-function TimeAgo({ iso }: { iso: string }) {
+function TimeAgo({ iso, className }: { iso: string; className?: string }) {
   const minute = useMinute()
   return (
     <time
       dateTime={iso}
       title={formatDateTime(iso)}
-      className="mt-0.5 shrink-0 text-caption whitespace-nowrap text-ink-faint"
+      className={cn('shrink-0 text-caption whitespace-nowrap text-ink-faint', className)}
     >
       {formatTimeAgo(iso, minute)}
     </time>

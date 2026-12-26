@@ -21,7 +21,7 @@ export default function MembersPage() {
   const count = members.data?.length ?? workspace.membersCount
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-8">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-2">
           <h1 className="text-title">Members</h1>

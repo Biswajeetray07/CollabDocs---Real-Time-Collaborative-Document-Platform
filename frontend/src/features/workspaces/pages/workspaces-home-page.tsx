@@ -32,7 +32,7 @@ export default function WorkspacesHomePage() {
   useDocumentTitle('Your workspaces')
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-8">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <h1 className="text-title">
           {firstName ? `${greeting}, ${firstName}` : greeting}
@@ -73,7 +73,7 @@ export default function WorkspacesHomePage() {
       ) : (
         <section className="flex flex-col gap-3">
           <Eyebrow>Your workspaces</Eyebrow>
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {workspaces.data.map((workspace) => (
               <li key={workspace.id}>
                 <WorkspaceCard workspace={workspace} />
@@ -94,7 +94,7 @@ function WorkspaceCard({ workspace }: { workspace: Workspace }) {
   return (
     <Link
       to={`/w/${workspace.id}`}
-      className="group flex h-full flex-col gap-4 rounded-card bg-canvas p-5 shadow-edge transition-shadow hover:shadow-stock"
+      className="group flex h-full flex-col gap-4 rounded-card bg-canvas p-4 shadow-edge transition-shadow hover:shadow-stock"
     >
       <div className="flex items-start justify-between gap-3">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-field bg-primary font-display text-body font-bold text-on-primary">

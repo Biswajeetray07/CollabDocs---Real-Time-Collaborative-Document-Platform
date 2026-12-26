@@ -8,6 +8,7 @@ import { Eyebrow } from '@/components/ui/eyebrow'
 import { Menu } from '@/components/ui/menu'
 import { QueryError } from '@/components/ui/query-error'
 import { Spinner } from '@/components/ui/spinner'
+import { Tile, TileBody } from '@/components/ui/tile'
 import { cn } from '@/lib/cn'
 import { formatRelative } from '@/lib/format'
 import { useMinute } from '@/lib/use-now'
@@ -27,15 +28,22 @@ interface FolderContentsProps {
   /** null = the workspace root. */
   folderId: string | null
   title: string
-  /** The New folder / New document buttons (the overview has its own quick actions). */
-  showCreate?: boolean
+  /** Drawn as one tile of a grid: the heading inside the card, and the items scroll in it. */
+  tile?: boolean
+  /** The tile's place and height in the grid. */
+  className?: string
 }
 
 /**
  * What is inside a folder (or the workspace root): subfolders first, then documents, as a list
  * or a grid (the user's choice). Editors get the create buttons and ⋯ menus.
  */
-export function FolderContents({ folderId, title, showCreate = true }: FolderContentsProps) {
+export function FolderContents({
+  folderId,
+  title,
+  tile = false,
+  className,
+}: FolderContentsProps) {
   const actions = useDocumentActions()
   const { tree, error, retry, retrying } = useWorkspaceTree(actions.workspaceId)
   const [view, setView] = useItemView()
@@ -53,7 +61,15 @@ export function FolderContents({ folderId, title, showCreate = true }: FolderCon
 
   let body: ReactNode
   if (error) {
-    body = <QueryError what="the documents" error={error} onRetry={retry} retrying={retrying} />
+    body = (
+      <QueryError
+        what="the documents"
+        error={error}
+        onRetry={retry}
+        retrying={retrying}
+        className={tile ? 'p-4' : undefined}
+      />
+    )
   } else if (!tree) {
     body = (
       <div className="flex justify-center py-10 text-ink-faint">
@@ -63,6 +79,7 @@ export function FolderContents({ folderId, title, showCreate = true }: FolderCon
   } else if (items.length === 0) {
     body = (
       <EmptyState
+        plain={tile}
         icon={folderId ? <FolderIcon className="size-5" /> : <DocumentIcon className="size-5" />}
         title={folderId ? 'This folder is empty' : 'No documents yet'}
         description={
@@ -77,8 +94,11 @@ export function FolderContents({ folderId, title, showCreate = true }: FolderCon
       <ul
         className={
           view === 'grid'
-            ? 'grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3'
-            : 'divide-y divide-line-soft overflow-hidden rounded-card bg-canvas shadow-edge'
+            ? cn('grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3', tile && 'p-4')
+            : cn(
+                'divide-y divide-line-soft',
+                !tile && 'overflow-hidden rounded-card bg-canvas shadow-edge',
+              )
         }
       >
         {items.map((entry) => (
@@ -94,42 +114,54 @@ export function FolderContents({ folderId, title, showCreate = true }: FolderCon
     )
   }
 
+  const controls = (
+    <div className="flex flex-wrap items-center gap-2">
+      {items.length > 0 && <ViewSwitch view={view} onChange={setView} />}
+      {actions.canEdit && (
+        <>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<FolderIcon className="size-4" />}
+            onClick={() => actions.createFolder(folderId)}
+          >
+            New folder
+          </Button>
+          <Menu
+            label="New document"
+            triggerClassName={buttonStyles({ size: 'sm' })}
+            trigger={
+              <>
+                {actions.creatingDocument ? (
+                  <Spinner className="size-4" />
+                ) : (
+                  <PlusIcon className="size-4" />
+                )}
+                New document
+              </>
+            }
+            menuClassName="min-w-48"
+          >
+            <NewDocumentItems folderId={folderId} />
+          </Menu>
+        </>
+      )}
+    </div>
+  )
+
+  if (tile) {
+    return (
+      <Tile title={title} action={controls} className={className}>
+        <TileBody>{body}</TileBody>
+      </Tile>
+    )
+  }
+
   return (
-    <section className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section className={cn('flex min-w-0 flex-col gap-3', className)}>
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-3">
         <Eyebrow>{title}</Eyebrow>
-        <div className="flex flex-wrap items-center gap-2">
-          {items.length > 0 && <ViewSwitch view={view} onChange={setView} />}
-          {showCreate && actions.canEdit && (
-            <>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<FolderIcon className="size-4" />}
-                onClick={() => actions.createFolder(folderId)}
-              >
-                New folder
-              </Button>
-              <Menu
-                label="New document"
-                triggerClassName={buttonStyles({ size: 'sm' })}
-                trigger={
-                  <>
-                    {actions.creatingDocument ? (
-                      <Spinner className="size-4" />
-                    ) : (
-                      <PlusIcon className="size-4" />
-                    )}
-                    New document
-                  </>
-                }
-                menuClassName="min-w-48"
-              >
-                <NewDocumentItems folderId={folderId} />
-              </Menu>
-            </>
-          )}
-        </div>
+        {controls}
       </div>
       {body}
     </section>

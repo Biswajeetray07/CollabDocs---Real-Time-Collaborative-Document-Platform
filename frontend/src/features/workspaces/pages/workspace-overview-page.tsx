@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { buttonStyles } from '@/components/ui/button-styles'
 import { ActivityPreview } from '@/features/activity/components/activity-preview'
 import { FolderContents } from '@/features/documents/components/folder-contents'
-import { RecentDocuments } from '@/features/documents/components/recent-documents'
+import { RecentTile } from '@/features/documents/components/recent-documents'
 import { MembersPreview } from '@/features/members/components/members-preview'
 import { canInvite } from '@/features/members/permissions'
 import { useDocumentTitle } from '@/lib/document-title'
@@ -23,7 +23,7 @@ export default function WorkspaceOverviewPage() {
   useDocumentTitle(workspace.name)
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-2">
           <h1 className="truncate text-title">{workspace.name}</h1>
@@ -40,25 +40,35 @@ export default function WorkspaceOverviewPage() {
           >
             Ask the assistant
           </Button>
-          <Link to="settings" className={buttonStyles({ variant: 'ghost' })}>
+          <Link to="settings" className={buttonStyles({ variant: 'secondary' })}>
             <SettingsIcon className="size-4" />
             Settings
           </Link>
         </div>
       </div>
 
-      <RecentDocuments workspaceId={workspace.id} />
-
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <FolderContents folderId={null} title="Documents" />
-        <div className="flex min-w-0 flex-col gap-4">
-          <MembersPreview
-            workspaceId={workspace.id}
-            count={members}
-            linkLabel={canInvite(workspace.role) ? 'Manage' : 'View all'}
-          />
-          <ActivityPreview workspaceId={workspace.id} />
-        </div>
+      {/*
+       * Two rows of tiles, a wide one and a narrow one in each. Tiles in a row are equally tall.
+       * The second row fills the rest of a large screen (the 22rem is everything above it), and
+       * its tiles scroll inside, so neither list can make it taller.
+       */}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <RecentTile workspaceId={workspace.id} className="lg:col-span-2" />
+        <MembersPreview
+          workspaceId={workspace.id}
+          count={members}
+          linkLabel={canInvite(workspace.role) ? 'Manage' : 'View all'}
+        />
+        <FolderContents
+          folderId={null}
+          title="Documents"
+          tile
+          className="lg:col-span-2 lg:h-[max(24rem,calc(100svh-22rem))]"
+        />
+        <ActivityPreview
+          workspaceId={workspace.id}
+          className="max-h-104 lg:h-[max(24rem,calc(100svh-22rem))] lg:max-h-none"
+        />
       </div>
     </div>
   )
