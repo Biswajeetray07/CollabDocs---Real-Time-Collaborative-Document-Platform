@@ -1,0 +1,98 @@
+# Render Blueprint: creates the web app and the AI service together.
+# Values marked "sync: false" are secrets or private. Render asks for them when the Blueprint is
+# first created; they are never written here.
+# The database is not part of it: DATABASE_URL is the direct Neon address (host without "-pooler").
+
+services:
+  # The backend, which also serves the built frontend. "npm start" runs the migrations first.
+  # Keep it at one instance: live editing sessions are held in this server's memory.
+  - type: web
+    name: collabdocs
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    buildFilter:
+      ignoredPaths:
+        - ai-service/**
+        - "**/*.md"
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "24.24.0"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: OTP_HMAC_SECRET
+        generateValue: true
+      # Port 2525, because free services cannot use 465 or 587
+      - key: MAIL_HOST
+        value: smtp-relay.brevo.com
+      - key: MAIL_PORT
+        value: "2525"
+      - key: MAIL_SECURE
+        value: "false"
+      - key: MAIL_USER
+        sync: false
+      - key: MAIL_PASS
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      # This service's own public address, for the links in emails
+      - key: APP_URL
+        fromService:
+          type: web
+          name: collabdocs
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: AI_SERVICE_URL
+        fromService:
+          type: web
+          name: collabdocs-ai
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: AI_SERVICE_TOKEN
+        fromService:
+          type: web
+          name: collabdocs-ai
+          envVarKey: AI_SERVICE_TOKEN
+
+  # The two services use their public addresses, because free services cannot receive private
+  # network traffic. The AI service refuses every chat request without AI_SERVICE_TOKEN.
+  - type: web
+    name: collabdocs-ai
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    rootDir: ai-service
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.11"
+      - key: AI_SERVICE_TOKEN
+        generateValue: true
+      - key: EXPRESS_API_URL
+        fromService:
+          type: web
+          name: collabdocs
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: NVIDIA_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: AI_MODEL
+        value: nvidia/nemotron-3.5-super-vl-120b-a12b
+      - key: AI_FALLBACK_MODEL
+        value: minimaxai/minimax-m3.1-flash
+      - key: REQUEST_TIMEOUT_SECONDS
+        value: "240"
