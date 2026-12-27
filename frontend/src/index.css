@@ -33,6 +33,9 @@
   --color-desk: #fbf8f6;
   --color-desk-lit: #ffffff;
 
+  /* Warm near-black: the ground of every dark block (see `.on-ink`). The same everywhere. */
+  --color-night: #1f1210;
+
   /* Lines (faint edges instead of borders) */
   --color-line-soft: #f3ece7;
   --color-line: #ede4de;
@@ -959,10 +962,9 @@
   }
 
   /*
-   * A dark block: a few cards and panels of the text's own warm near-black, for weight on the
-   * light page. It is the dark that belongs to the warm white, not a colour of its own. The same
-   * tokens, redefined for it, so everything inside (text, lines, buttons, tags, drawings) follows
-   * without its own dark classes. Amber is the highlight here, as coral is on white.
+   * A dark block: a few cards and panels of warm near-black (`night`), for weight on the light page.
+   * The same tokens, redefined for it, so everything inside (text, lines, buttons, tags, drawings)
+   * follows without its own dark classes. Amber is the highlight here, as coral is on white.
    */
   .on-ink {
     color-scheme: dark;
@@ -971,7 +973,7 @@
     --color-canvas: #33221f;
     --color-surface-mist: #2a1a17;
     --color-surface-soft: #3d2a26;
-    --color-desk: #1f1210;
+    --color-desk: var(--color-night);
     --color-desk-lit: #2a1a17;
 
     --color-line-soft: #33221f;
@@ -985,7 +987,7 @@
 
     --color-primary: #ffb35c;
     --color-primary-hover: #ffc581;
-    --color-on-primary: #1f1210;
+    --color-on-primary: var(--color-night);
 
     --color-sky: #cfa8d6;
     --color-sky-wash: #3a2440;

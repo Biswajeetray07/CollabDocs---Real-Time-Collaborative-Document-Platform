@@ -129,7 +129,7 @@ function Hero() {
 
   return (
     // The first screen is dark from edge to edge, with the page lying on it as white paper.
-    <section ref={hero} className="overflow-clip bg-ink-strong">
+    <section ref={hero} className="overflow-clip bg-night">
       <div
         className={cn(
           column,
@@ -228,7 +228,7 @@ function Features() {
   return (
     <section id="features" aria-labelledby="features-title" className={cn(column, anchored, 'py-24')}>
       {/* One large panel of the page's warm near-black, holding white cards and dark ones. */}
-      <div className="rounded-panel bg-ink-strong p-5 shadow-sheet sm:p-8 md:p-12">
+      <div className="rounded-panel bg-night p-5 shadow-sheet sm:p-8 md:p-12">
         <Reveal className="on-ink">
           <h2 id="features-title" className={cn(sectionTitle, 'max-w-2xl')}>
             Everything a team needs around the page

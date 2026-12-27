@@ -13,7 +13,7 @@ export function AuthLayout() {
   return (
     <div className="grid min-h-svh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
       {/* The dark block of these pages, with the sample page lying on it as white paper. */}
-      <aside className="hidden flex-col justify-between gap-10 bg-ink-strong p-12 lg:flex">
+      <aside className="hidden flex-col justify-between gap-10 bg-night p-12 lg:flex">
         <Link to="/" className="on-ink self-start rounded-field" aria-label="CollabDocs home">
           <Logo />
         </Link>
