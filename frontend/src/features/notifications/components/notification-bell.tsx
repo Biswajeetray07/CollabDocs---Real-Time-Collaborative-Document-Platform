@@ -109,7 +109,7 @@ function Inbox({ id, unread, onClose }: InboxProps) {
       aria-label="Notifications"
       tabIndex={-1}
       className={cn(
-        'z-50 flex animate-fade-in flex-col overflow-hidden rounded-card bg-canvas shadow-popover ring-1 ring-line ring-inset focus:outline-none',
+        'z-50 flex origin-top animate-pop-in flex-col overflow-hidden rounded-card bg-canvas shadow-popover ring-1 ring-line ring-inset focus:outline-none sm:origin-top-right',
         // Small screens: across the window under the top bar. Larger: under the bell.
         'fixed inset-x-3 top-16 max-h-[calc(100svh-5rem)]',
         'sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:max-h-[min(36rem,calc(100svh-5rem))] sm:w-96',

@@ -172,7 +172,7 @@ export function Menu({
             aria-label={label}
             onKeyDown={handleMenuKeyDown}
             className={cn(
-              'fixed top-0 left-0 z-50 animate-fade-in rounded-card bg-canvas p-1.5 shadow-popover ring-1 ring-line ring-inset',
+              'fixed top-0 left-0 z-50 animate-pop-in rounded-card bg-canvas p-1.5 shadow-popover ring-1 ring-line ring-inset',
               menuClassName,
             )}
           >
@@ -246,8 +246,8 @@ function placeMenu(
 
   let top = rect.bottom + GAP
   const fitsBelow = top + height <= viewportHeight - MARGIN
-  const fitsAbove = rect.top - GAP - height >= MARGIN
-  if (!fitsBelow && fitsAbove) top = rect.top - GAP - height
+  const above = !fitsBelow && rect.top - GAP - height >= MARGIN
+  if (above) top = rect.top - GAP - height
   top = Math.max(MARGIN, Math.min(top, viewportHeight - MARGIN - height))
 
   let left = align === 'end' ? rect.right - width : rect.left
@@ -255,6 +255,8 @@ function placeMenu(
 
   menu.style.top = `${top}px`
   menu.style.left = `${left}px`
+  // It grows out of the corner nearest its trigger.
+  menu.style.transformOrigin = `${align === 'end' ? 'right' : 'left'} ${above ? 'bottom' : 'top'}`
 }
 
 function items(menu: HTMLElement | null): HTMLElement[] {

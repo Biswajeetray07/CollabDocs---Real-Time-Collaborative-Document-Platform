@@ -3,6 +3,8 @@ import { cn } from '@/lib/cn'
 
 interface EmptyStateProps {
   icon?: ReactNode
+  /** A drawing in place of the icon, for the few empty states a person meets only once. */
+  figure?: ReactNode
   title: string
   description?: ReactNode
   /** Usually one button that resolves the empty state ("Create a workspace"). */
@@ -15,6 +17,7 @@ interface EmptyStateProps {
 /** What a list or page shows when there is nothing in it yet. */
 export function EmptyState({
   icon,
+  figure,
   title,
   description,
   action,
@@ -29,7 +32,8 @@ export function EmptyState({
         className,
       )}
     >
-      {icon && (
+      {figure}
+      {icon && !figure && (
         <div className="flex size-10 items-center justify-center rounded-card bg-sky-wash text-sky-deep">
           {icon}
         </div>

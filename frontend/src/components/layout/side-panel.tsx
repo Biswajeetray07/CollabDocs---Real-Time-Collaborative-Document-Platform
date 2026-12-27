@@ -51,7 +51,8 @@ export function SidePanel({ title, icon, active = true, onClose, children }: Sid
         }}
         className={cn(
           'fixed inset-y-0 right-0 z-50 flex w-full max-w-sm flex-col bg-canvas shadow-dialog lg:absolute lg:inset-0 lg:z-auto lg:h-full lg:max-w-none lg:shadow-none',
-          !active && 'invisible',
+          // A slide-over comes in from its edge. Beside the page (large screens) it is simply there.
+          active ? 'max-lg:animate-slide-from-right' : 'invisible',
         )}
       >
         {/* Small screens. On large ones the side window's tabs name the panel and close it. */}
