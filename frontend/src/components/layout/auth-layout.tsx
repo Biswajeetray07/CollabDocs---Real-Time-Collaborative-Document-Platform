@@ -12,13 +12,13 @@ import { Logo } from './logo'
 export function AuthLayout() {
   return (
     <div className="grid min-h-svh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      {/* Matte black, with the sample page lying on it as white paper. */}
-      <aside className="hidden flex-col justify-between gap-10 bg-night p-12 lg:flex">
-        <Link to="/" className="theme-ink self-start rounded-field" aria-label="CollabDocs home">
+      {/* The softest warm white, with the sample page lying on it as white paper. */}
+      <aside className="hidden flex-col justify-between gap-10 border-r border-line bg-surface-soft p-12 lg:flex">
+        <Link to="/" className="self-start rounded-field" aria-label="CollabDocs home">
           <Logo />
         </Link>
         <SamplePage />
-        <div className="theme-ink flex max-w-md flex-col gap-3">
+        <div className="flex max-w-md flex-col gap-3">
           <p className="font-display text-hero font-extrabold text-ink-strong">
             Write it together, at the same time.
           </p>

@@ -75,8 +75,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={toast.id}
             role={toast.tone === 'error' ? 'alert' : 'status'}
-            // Matte black, so a message stands out from the white pages it lies over.
-            className="theme-ink pointer-events-auto flex animate-rise-in items-start gap-3 rounded-card bg-canvas p-3.5 shadow-popover ring-1 ring-line"
+            className="pointer-events-auto flex animate-rise-in items-start gap-3 rounded-card bg-canvas p-3.5 shadow-dialog"
           >
             <span className={cn('mt-0.5', toneStyles[toast.tone].className)}>
               {toneStyles[toast.tone].icon}

@@ -9,16 +9,16 @@ import { useEffect, useEffectEvent, useRef } from 'react'
  */
 export function useScrollProgress<T extends HTMLElement>(
   kind: 'through' | 'held',
-  onProgress?: (progress: number) => void,
+  onProgress?: (progress: number, element: T) => void,
 ) {
   const ref = useRef<T>(null)
-  const report = useEffectEvent((progress: number) => onProgress?.(progress))
+  const report = useEffectEvent((progress: number, element: T) => onProgress?.(progress, element))
 
   useEffect(() => {
     const element = ref.current
     if (!element) return
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      report(1)
+      report(1, element)
       return
     }
 
@@ -32,7 +32,7 @@ export function useScrollProgress<T extends HTMLElement>(
       // Nothing to scroll through (a stage that is not held): it has finished.
       const progress = range <= 0 ? 1 : Math.min(1, Math.max(0, done / range))
       element.style.setProperty('--p', progress.toFixed(4))
-      report(progress)
+      report(progress, element)
     }
     // At most once a frame, however often the browser reports scrolling.
     const schedule = () => {

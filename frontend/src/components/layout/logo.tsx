@@ -6,7 +6,6 @@ interface LogoProps {
 
 /**
  * The CollabDocs mark: a page of text with a live-presence dot. Same drawing as the favicon.
- * Black with white lines on paper; inside `.theme-ink` the same classes make it white on black.
  */
 export function LogoMark({ className }: LogoProps) {
   return (

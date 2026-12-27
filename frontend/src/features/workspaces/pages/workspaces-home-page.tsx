@@ -65,13 +65,11 @@ export default function WorkspacesHomePage() {
         />
       ) : workspaces.data.length === 0 ? (
         <EmptyState
-          // The card is white paper, so the drawing's ground is too.
           figure={
             <Figure
               draw={drawer}
               label="A filing cabinet with an empty drawer"
-              lit="var(--color-sky)"
-              className="w-64 max-w-full [--figure-ground:var(--color-canvas)]"
+              className="w-64 max-w-full"
             />
           }
           title="Create your first workspace"

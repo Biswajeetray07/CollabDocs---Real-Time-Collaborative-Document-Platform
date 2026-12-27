@@ -1,6 +1,15 @@
 import { useState, type CSSProperties } from 'react'
 import { Link } from 'react-router'
-import { exploded, hub, riffle } from '@lucasmarkes/hairline'
+import {
+  exploded,
+  format,
+  hub,
+  keyboard,
+  padlock,
+  query,
+  riffle,
+  stack,
+} from '@lucasmarkes/hairline'
 import { CheckIcon, SparkleIcon } from '@/components/icons'
 import { Logo } from '@/components/layout/logo'
 import { buttonStyles } from '@/components/ui/button-styles'
@@ -14,6 +23,7 @@ import { FeatureCards } from './feature-cards'
 import { PrdSheet } from './prd-sheet'
 import { Reveal } from './reveal'
 import { SampleBoard } from './sample-board'
+import { ScrollFigure, type FigurePoint } from './scroll-figure'
 import { useScrollProgress } from './use-scroll-progress'
 
 /** One width and side margin for every section. */
@@ -45,17 +55,21 @@ const drift = (pixels: number): CSSProperties => ({
  * "/" for visitors who are not signed in (see RequireAuth): what CollabDocs is, shown with its
  * own pages. Everything said here is something the app does.
  *
- * Matte black opens and closes the page and holds the six kinds and the three steps; white paper
- * lies on it. Yellow is used once as a field (the band of kinds), coral once (the last call),
- * teal for what is live.
+ * A light page throughout: white, with a few sections on the softest warm white to give the
+ * scroll a rhythm. Colour is kept to small things: coral for the action and the drawings, plum
+ * for what is live, amber for what is marked.
  */
 export default function LandingPage() {
   useDocumentTitle('Write documents together')
 
   return (
-    <div className="landing-page min-h-svh desk">
-      <header className="theme-ink sticky top-0 z-30 border-b border-line bg-desk/90 backdrop-blur">
-        <div className={cn(column, 'flex h-16 items-center gap-6')}>
+    <div className="landing-page min-h-svh bg-canvas">
+      {/*
+       * A white bar floating over the page. Only the bar itself takes clicks; the strip beside it
+       * lets them through to the page.
+       */}
+      <header className="pointer-events-none fixed inset-x-0 top-3 z-30 px-3">
+        <div className="pointer-events-auto relative mx-auto flex h-14 max-w-6xl items-center gap-6 overflow-clip rounded-full bg-canvas pr-2.5 pl-5 shadow-popover">
           <a href="#top" aria-label="CollabDocs, to the top of the page" className="rounded-field">
             <Logo />
           </a>
@@ -75,8 +89,8 @@ export default function LandingPage() {
               Create an account
             </Link>
           </nav>
+          <div aria-hidden="true" className="landing-progress absolute inset-x-0 bottom-0 h-0.5 bg-brand" />
         </div>
-        <div aria-hidden="true" className="landing-progress absolute inset-x-0 -bottom-px h-0.5 bg-brand" />
       </header>
 
       <main id="top">
@@ -86,6 +100,7 @@ export default function LandingPage() {
         <Features />
         <Kinds />
         <Board />
+        <UnderThePage />
         <Assistant />
         <HowItWorks />
         <Roles />
@@ -110,14 +125,16 @@ function Hero() {
   const hero = useScrollProgress<HTMLElement>('through')
 
   return (
-    <section ref={hero} className="overflow-clip bg-night">
+    // The first screen is dark from edge to edge, with the page lying on it as white paper.
+    <section ref={hero} className="overflow-clip bg-ink-strong">
       <div
         className={cn(
           column,
-          'grid items-center gap-14 pt-14 pb-24 lg:min-h-[calc(100svh-4rem)] lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-12 lg:py-20',
+          // Room at the top for the bar that floats over it.
+          'grid items-center gap-14 pt-28 pb-24 lg:min-h-svh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-12 lg:pt-28 lg:pb-20',
         )}
       >
-        <div className="theme-ink flex flex-col items-start gap-7">
+        <div className="on-ink flex flex-col items-start gap-7">
           <h1 className="text-giant font-extrabold">
             <span className="landing-line">
               <span>Write it together,</span>
@@ -140,7 +157,7 @@ function Hero() {
           </div>
         </div>
 
-        {/* White paper on the black: the page, and two small things lying nearer than it. */}
+        {/* The page, and two small things lying nearer than it. */}
         <div className="landing-enter relative" style={after(200)}>
           <div style={drift(140)}>
             <PrdSheet step={0} className="lg:-rotate-1" />
@@ -148,13 +165,13 @@ function Hero() {
           <p
             aria-hidden="true"
             style={drift(260)}
-            className="absolute -top-5 left-4 flex items-center gap-2.5 rounded-full bg-night-raised py-1.5 pr-3.5 pl-1.5 text-small font-medium text-white shadow-popover ring-1 ring-white/10 select-none ring-inset sm:-left-5"
+            className="absolute -top-5 left-4 flex items-center gap-2.5 rounded-full bg-canvas py-1.5 pr-3.5 pl-1.5 text-small font-medium text-ink-strong shadow-popover select-none sm:-left-5"
           >
             <span className="flex -space-x-1.5">
               {writers.map(({ initial, color }) => (
                 <span
                   key={initial}
-                  className="flex size-6 items-center justify-center rounded-full text-micro font-semibold text-white ring-2 ring-night-raised"
+                  className="flex size-6 items-center justify-center rounded-full text-micro font-semibold text-white ring-2 ring-canvas"
                   style={{ backgroundColor: color }}
                 >
                   {initial}
@@ -166,7 +183,7 @@ function Hero() {
           <p
             aria-hidden="true"
             style={drift(40)}
-            className="absolute right-6 -bottom-4 flex rotate-2 items-center gap-1.5 rounded-full bg-amber px-3.5 py-1.5 text-small font-semibold text-night shadow-popover select-none"
+            className="absolute right-6 -bottom-4 flex rotate-2 items-center gap-1.5 rounded-full bg-amber-wash px-3.5 py-1.5 text-small font-semibold text-amber-deep shadow-popover select-none"
           >
             <CheckIcon className="size-4" />
             Saved
@@ -180,19 +197,23 @@ function Hero() {
 const kindNames = ['Documents', 'PRDs', 'Roadmaps', 'Research papers', 'Blog posts', 'Resumes']
 
 /**
- * The six kinds in the highlighter's yellow, sliding past as the page scrolls. Decoration: the
- * section on kinds, further down, says it.
+ * The six kinds between two fine lines, sliding past as the page scrolls, with a coral dot
+ * between each. Decoration: the section on kinds, further down, says it.
  */
 function KindsStrip() {
   const strip = useScrollProgress<HTMLDivElement>('through')
 
   return (
-    <div ref={strip} aria-hidden="true" className="overflow-clip bg-amber py-5 select-none md:py-6">
-      <p className="landing-strip flex w-max items-center gap-8 font-display text-hero font-extrabold whitespace-nowrap text-night md:gap-12 md:text-giant">
+    <div
+      ref={strip}
+      aria-hidden="true"
+      className="overflow-clip border-y border-line py-5 select-none md:py-6"
+    >
+      <p className="landing-strip flex w-max items-center gap-8 font-display text-hero font-extrabold whitespace-nowrap text-ink-strong md:gap-12 md:text-giant">
         {[...kindNames, ...kindNames].map((name, index) => (
           <span key={`${name}-${index}`} className="flex items-center gap-8 md:gap-12">
             {name}
-            <span className="size-2.5 rounded-full bg-night md:size-3.5" />
+            <span className="size-2.5 rounded-full bg-brand md:size-3.5" />
           </span>
         ))}
       </p>
@@ -203,21 +224,24 @@ function KindsStrip() {
 function Features() {
   return (
     <section id="features" aria-labelledby="features-title" className={cn(column, anchored, 'py-24')}>
-      <Reveal>
-        <h2 id="features-title" className={cn(sectionTitle, 'max-w-2xl')}>
-          Everything a team needs around the page
-        </h2>
-      </Reveal>
-      <div className="mt-12">
-        <FeatureCards />
+      {/* One large panel of the page's warm near-black, holding white cards and dark ones. */}
+      <div className="rounded-panel bg-ink-strong p-5 shadow-sheet sm:p-8 md:p-12">
+        <Reveal className="on-ink">
+          <h2 id="features-title" className={cn(sectionTitle, 'max-w-2xl')}>
+            Everything a team needs around the page
+          </h2>
+        </Reveal>
+        <div className="mt-10">
+          <FeatureCards />
+        </div>
       </div>
     </section>
   )
 }
 
 /**
- * A real order: each step needs the one before it. Each has a drawing that answers the pointer,
- * lit in one of the page's three colours.
+ * A real order: each step needs the one before it. Each is a dark block with a drawing that
+ * answers the pointer.
  */
 const firstSteps = [
   {
@@ -225,41 +249,40 @@ const firstSteps = [
     text: 'One place for a team, with its own folders, members and chat.',
     draw: exploded,
     drawing: 'A window opening into its layers',
-    lit: 'var(--color-sky)',
   },
   {
     title: 'Invite your team',
     text: 'By email, each with a role: admin, editor or viewer.',
     draw: hub,
     drawing: 'Eight tiles joined to a hub',
-    lit: 'var(--color-brand)',
   },
   {
     title: 'Pick a kind of document',
     text: 'Start writing, and everyone you invited can join in at once.',
     draw: riffle,
     drawing: 'A tray of cards, one of them standing up',
-    lit: 'var(--color-amber)',
   },
 ]
 
-/** The three steps, on black: line drawings read best there. */
 function HowItWorks() {
   return (
-    <section id="how" aria-labelledby="how-title" className={cn(anchored, 'theme-ink bg-desk')}>
+    <section id="how" aria-labelledby="how-title" className={anchored}>
       <div className={cn(column, 'py-24')}>
         <Reveal>
           <h2 id="how-title" className={sectionTitle}>
             Three steps to your first shared page
           </h2>
         </Reveal>
-        <ol className="mt-12 grid gap-x-10 gap-y-14 md:grid-cols-3">
-          {firstSteps.map(({ title, text, draw, drawing, lit }, index) => (
+        <ol className="mt-12 grid gap-4 md:grid-cols-3">
+          {firstSteps.map(({ title, text, draw, drawing }, index) => (
             <li key={title}>
-              <Reveal delay={index * 80} className="flex h-full flex-col gap-6">
-                <Figure draw={draw} label={drawing} lit={lit} />
-                <div className="flex flex-col gap-3 border-t border-line pt-6">
-                  <span className="font-display text-hero font-extrabold" style={{ color: lit }}>
+              <Reveal
+                delay={index * 80}
+                className="on-ink flex h-full flex-col gap-6 rounded-panel bg-desk p-6 sm:p-7"
+              >
+                <Figure draw={draw} label={drawing} />
+                <div className="flex flex-col gap-3 border-t border-ink-strong/10 pt-6">
+                  <span className="font-display text-hero font-extrabold text-primary">
                     {index + 1}
                   </span>
                   <h3 className="text-heading">{title}</h3>
@@ -292,6 +315,11 @@ function Questions() {
         <p className="text-body-lg text-ink-muted">
           The quickest way to the rest of the answers is to try it with one page.
         </p>
+        <Figure
+          draw={query}
+          label="A question mark that turns towards the pointer"
+          className="mt-2 w-56 max-md:hidden"
+        />
       </div>
       <Faq />
     </section>
@@ -304,7 +332,7 @@ const footerLink =
 
 function Footer() {
   return (
-    <footer className="theme-ink bg-desk">
+    <footer className="border-t border-line">
       <div className={cn(column, 'grid gap-10 py-16 sm:grid-cols-2 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]')}>
         <div className="flex flex-col items-start gap-4">
           <Logo />
@@ -397,21 +425,21 @@ const kinds = [
   },
 ]
 
-/** The six kinds, on black: the list is the control, the white sheet beside it the answer. */
+/** The six kinds, on the soft white: the list is the control, the dark sheet beside it the answer. */
 function Kinds() {
   const [chosen, setChosen] = useState(0)
   const kind = kinds[chosen]
 
   return (
-    <section id="kinds" aria-labelledby="kinds-title" className={cn(anchored, 'bg-night')}>
+    <section id="kinds" aria-labelledby="kinds-title" className={cn(anchored, 'bg-surface-mist')}>
       <div className={cn(column, 'py-24')}>
-        <Reveal className="theme-ink">
+        <Reveal>
           <h2 id="kinds-title" className={cn(sectionTitle, 'max-w-2xl')}>
             Six kinds of document, each with its own tools
           </h2>
         </Reveal>
         <div className="mt-12 grid gap-10 md:grid-cols-[minmax(0,4fr)_minmax(0,6fr)] md:gap-14">
-          <ul className="theme-ink flex flex-col border-b border-line">
+          <ul className="flex flex-col border-b border-line">
             {kinds.map(({ name }, index) => (
               <li key={name} className="border-t border-line">
                 <button
@@ -424,11 +452,11 @@ function Kinds() {
                   )}
                 >
                   {name}
-                  {/* The highlighter's dot marks the one that is open. */}
+                  {/* A coral dot marks the one that is open. */}
                   <span
                     aria-hidden="true"
                     className={cn(
-                      'size-2.5 shrink-0 rounded-full bg-amber transition-[scale,opacity] duration-300 ease-out',
+                      'size-2.5 shrink-0 rounded-full bg-brand transition-[scale,opacity] duration-300 ease-out',
                       index !== chosen && 'scale-50 opacity-0',
                     )}
                   />
@@ -436,7 +464,8 @@ function Kinds() {
               </li>
             ))}
           </ul>
-          <div aria-live="polite" className="rounded-panel bg-canvas p-7 shadow-sheet sm:p-10">
+          {/* The answer is the section's one dark block. */}
+          <div aria-live="polite" className="on-ink rounded-panel bg-desk p-7 shadow-sheet sm:p-10">
             {/* Keyed by the kind, so choosing another brings its sheet in afresh. */}
             <div key={kind.name} className="animate-rise-in">
               <h3 className="text-title">{kind.name}</h3>
@@ -472,10 +501,91 @@ function Board() {
           Plan the work on a board
         </h2>
         <p className="text-body-lg text-ink-muted">
-          Drag topics into order and pull a line from one to the next. A topic turns teal when
+          Drag topics into order and pull a line from one to the next. A topic turns plum when
           someone starts it and green when it is done, for the whole team at once.
         </p>
       </Reveal>
+    </section>
+  )
+}
+
+/** What the product does underneath. Each has a drawing, and the way the scroll leads it. */
+const underThePage: {
+  title: string
+  text: string
+  draw: typeof keyboard
+  drawing: string
+  along: FigurePoint[]
+}[] = [
+  {
+    title: 'Every keystroke reaches everyone',
+    text: "What you type travels to each teammate's page as you type it. Nobody presses save, and nobody reloads.",
+    draw: keyboard,
+    drawing: 'A keyboard, its keys sinking as they are pressed',
+    along: [[128, 150], [200, 118], [272, 150], [200, 206]],
+  },
+  {
+    title: 'Two people, one sentence, no conflict',
+    text: 'When two of you write in the same place at once, every page settles on the same text. Nothing is overwritten.',
+    draw: format,
+    drawing: 'Crooked lines of text snapping straight',
+    along: [[290, 162], [199, 168], [135, 200]],
+  },
+  {
+    title: 'Every version stays within reach',
+    text: 'Save a version by name, open any old one, and restore it for the whole team.',
+    draw: stack,
+    drawing: 'A stack of pages, opened at one of them',
+    along: [[200, 250], [200, 216], [200, 199]],
+  },
+  {
+    title: 'Open only to the people you choose',
+    text: 'A role covers the whole workspace. One document can still be opened wider, or kept to fewer people.',
+    draw: padlock,
+    drawing: 'A padlock opening',
+    along: [[380, 300], [272, 150], [200, 160]],
+  },
+]
+
+/**
+ * Four things the product does out of sight, as a deck of dark cards: on a wide screen each
+ * card stops near the top and the next one slides over it, a little lower, so the deck's edges
+ * show. The scroll moves each drawing: it plays through its answer as its card
+ * comes to rest.
+ */
+function UnderThePage() {
+  return (
+    <section aria-labelledby="under" className="bg-surface-mist">
+      <div className={cn(column, 'py-24')}>
+        <Reveal>
+          <h2 id="under" className={cn(sectionTitle, 'max-w-2xl')}>
+            What happens under the page
+          </h2>
+        </Reveal>
+        <ul className="mt-12 flex flex-col gap-6">
+          {underThePage.map(({ title, text, draw, drawing, along }, index) => (
+            <li
+              key={title}
+              className="md:sticky"
+              style={{ top: `calc(5.5rem + ${index} * 1.25rem)` }}
+            >
+              {/* The fine line round each card keeps the deck's edges apart, dark on dark. */}
+              <article className="landing-deck-card on-ink grid items-center gap-8 rounded-panel p-7 shadow-sheet ring-1 ring-line-strong md:min-h-104 md:grid-cols-[minmax(0,4fr)_minmax(0,6fr)] md:gap-14 md:px-12 md:py-10">
+                <div className="flex flex-col gap-3">
+                  <h3 className="text-title">{title}</h3>
+                  <p className="max-w-md text-body-lg text-ink-muted">{text}</p>
+                </div>
+                <ScrollFigure
+                  draw={draw}
+                  label={drawing}
+                  along={along}
+                  className="mx-auto w-full max-w-md"
+                />
+              </article>
+            </li>
+          ))}
+        </ul>
+      </div>
     </section>
   )
 }
@@ -617,41 +727,41 @@ const waysOut = [
   ['A public link', 'A published blog post, for readers without an account.'],
 ]
 
+/** The ways out, as one dark panel near the end of the page. */
 function Exports() {
   return (
-    <section
-      aria-labelledby="exports"
-      className={cn(column, 'grid gap-10 py-24 md:grid-cols-[minmax(0,4fr)_minmax(0,6fr)] md:gap-14')}
-    >
-      <Reveal>
-        <h2 id="exports" className={sectionTitle}>
-          Take your work with you
-        </h2>
-      </Reveal>
-      <Reveal delay={90}>
-        <dl className="flex flex-col border-b border-line">
-          {waysOut.map(([name, what]) => (
-            <div
-              key={name}
-              className="grid gap-x-6 gap-y-1 border-t border-line py-4 sm:grid-cols-[12rem_minmax(0,1fr)]"
-            >
-              <dt className="font-display text-heading font-bold text-ink-strong">{name}</dt>
-              <dd className="text-body text-ink-muted sm:pt-1">{what}</dd>
-            </div>
-          ))}
-        </dl>
-      </Reveal>
+    <section aria-labelledby="exports" className={cn(column, 'py-24')}>
+      <div className="on-ink grid gap-10 rounded-panel bg-desk p-8 shadow-sheet md:grid-cols-[minmax(0,4fr)_minmax(0,6fr)] md:gap-14 md:p-14">
+        <Reveal>
+          <h2 id="exports" className={sectionTitle}>
+            Take your work with you
+          </h2>
+        </Reveal>
+        <Reveal delay={90}>
+          <dl className="flex flex-col border-b border-line">
+            {waysOut.map(([name, what]) => (
+              <div
+                key={name}
+                className="grid gap-x-6 gap-y-1 border-t border-line py-4 sm:grid-cols-[12rem_minmax(0,1fr)]"
+              >
+                <dt className="font-display text-heading font-bold text-amber">{name}</dt>
+                <dd className="text-body text-ink-muted sm:pt-1">{what}</dd>
+              </div>
+            ))}
+          </dl>
+        </Reveal>
+      </div>
     </section>
   )
 }
 
-/** The last call, on coral: the one place the brand's colour fills the window. */
+/** The last call, on the soft white: large words and the one coral button. */
 function Close() {
   return (
-    <section aria-labelledby="start" className="bg-brand">
+    <section aria-labelledby="start" className="bg-surface-mist">
       <div className={cn(column, 'flex flex-col items-start gap-8 py-24 md:py-32')}>
         <Reveal>
-          <h2 id="start" className="text-giant font-extrabold text-night">
+          <h2 id="start" className="text-giant font-extrabold">
             Start with one page.
           </h2>
         </Reveal>

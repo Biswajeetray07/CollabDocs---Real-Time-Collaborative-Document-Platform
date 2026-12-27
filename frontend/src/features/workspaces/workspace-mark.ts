@@ -1,9 +1,9 @@
-/** The app's four colours: matte black, teal, coral and yellow, each with lettering that reads. */
+/** The app's colours: coral, deep plum, plum and amber, each with lettering that reads. */
 const MARK_COLORS = [
   'bg-primary text-on-primary',
   'bg-sky-deep text-canvas',
-  'bg-brand text-night',
-  'bg-amber text-night',
+  'bg-sky text-canvas',
+  'bg-amber text-ink-strong',
 ] as const
 
 /**
