@@ -25,6 +25,7 @@ import { PrdSheet } from './prd-sheet'
 import { Reveal } from './reveal'
 import { SampleBoard } from './sample-board'
 import { ScrollFigure, type FigurePoint } from './scroll-figure'
+import { ScrollWheel } from './scroll-wheel'
 import { useScrollProgress } from './use-scroll-progress'
 import { useSlowWheel } from './use-slow-wheel'
 
@@ -72,7 +73,7 @@ export default function LandingPage() {
        * lets them through to the page.
        */}
       <header className="pointer-events-none fixed inset-x-0 top-3 z-30 px-3">
-        <div className="pointer-events-auto relative mx-auto flex h-14 max-w-6xl items-center gap-6 overflow-clip rounded-full bg-canvas pr-2.5 pl-5 shadow-popover">
+        <div className="pointer-events-auto mx-auto flex h-14 max-w-6xl items-center gap-6 rounded-full bg-canvas pr-2.5 pl-5 shadow-popover">
           <a href="#top" aria-label="CollabDocs, to the top of the page" className="rounded-field">
             <Logo />
           </a>
@@ -92,7 +93,6 @@ export default function LandingPage() {
               Create an account
             </Link>
           </nav>
-          <div aria-hidden="true" className="landing-progress absolute inset-x-0 bottom-0 h-0.5 bg-brand" />
         </div>
       </header>
 
@@ -113,6 +113,7 @@ export default function LandingPage() {
       </main>
 
       <Footer />
+      <ScrollWheel />
     </div>
   )
 }
@@ -336,22 +337,19 @@ const footerLink =
 
 /**
  * The lower half of the page's one dark closing block (the last call, above, is its upper half:
- * same ground, and no line between them). The brand, with the way back up, and three lists of
- * links. Nothing comes after it.
+ * same ground, and no line between them). The brand and three lists of links, with room below for
+ * the scroll wheel, which is the way back up.
  */
 function Footer() {
   return (
     <footer className="on-ink bg-desk">
       <div className={column}>
-        <div className="grid items-start gap-x-10 gap-y-12 pt-6 pb-16 sm:grid-cols-3 md:grid-cols-[minmax(0,4fr)_minmax(0,2fr)_minmax(0,2fr)_minmax(0,2fr)]">
+        <div className="grid items-start gap-x-10 gap-y-12 pt-6 pb-28 sm:grid-cols-3 md:grid-cols-[minmax(0,4fr)_minmax(0,2fr)_minmax(0,2fr)_minmax(0,2fr)]">
           <div className="flex flex-col items-start gap-4 sm:col-span-3 md:col-span-1">
             <Logo />
             <p className="max-w-xs text-body text-ink-muted">
               Write, share and edit documents together, in real time.
             </p>
-            <a href="#top" className={buttonStyles({ variant: 'secondary', size: 'sm' })}>
-              Back to the top
-            </a>
             <p className="text-small text-ink-faint">© 2026 CollabDocs</p>
           </div>
           <nav aria-label="Product" className="flex flex-col items-start gap-3">
@@ -465,6 +463,12 @@ function Kinds() {
                 <button
                   type="button"
                   aria-pressed={index === chosen}
+                  // Pointing at a kind with the mouse is enough to open it; a tap or the keyboard
+                  // does the same. A finger that only scrolls past does not.
+                  onPointerEnter={(event) => {
+                    if (event.pointerType === 'mouse') setChosen(index)
+                  }}
+                  onFocus={() => setChosen(index)}
                   onClick={() => setChosen(index)}
                   className={cn(
                     'flex w-full items-center justify-between gap-4 py-4 text-left font-display text-heading font-bold transition-colors duration-200 md:text-title',
@@ -484,8 +488,14 @@ function Kinds() {
               </li>
             ))}
           </ul>
-          {/* The answer is the section's one dark block. */}
-          <div aria-live="polite" className="on-ink rounded-panel bg-desk p-7 shadow-sheet sm:p-10">
+          {/*
+           * The answer is the section's one dark block. Tall enough for any of the kinds on a wide
+           * screen, so the page below stays put while the pointer runs over them.
+           */}
+          <div
+            aria-live="polite"
+            className="on-ink rounded-panel bg-desk p-7 shadow-sheet sm:p-10 md:min-h-112"
+          >
             {/* Keyed by the kind, so choosing another brings its sheet in afresh. */}
             <div key={kind.name} className="animate-rise-in">
               <h3 className="text-title">{kind.name}</h3>
