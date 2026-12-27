@@ -101,9 +101,29 @@
     }
   }
 
-  /* The yellow band of the six kinds: its words slide past as the page scrolls. */
+  /* The strip of the six kinds: its words slide past as the page scrolls. */
   .landing-strip {
     translate: calc(var(--p, 0) * -28%) 0;
+  }
+
+  /*
+   * A card of the deck (What happens under the page): the brand's colour glows from the corner
+   * its words are in and is gone before the drawing begins. A drawing's plates are one flat
+   * colour, so the ground under it must be flat too.
+   */
+  .landing-deck-card {
+    --glow: var(--color-brand-wash);
+    background-color: var(--color-canvas);
+    background-image: radial-gradient(90% 42% at 0% 0%, var(--glow), transparent);
+  }
+  /* As a dark block it glows a deep coral brown. */
+  .landing-deck-card.on-ink {
+    background-color: var(--color-desk);
+  }
+  @media (width >= 48rem) {
+    .landing-deck-card {
+      background-image: radial-gradient(46% 130% at 0% 30%, var(--glow), transparent);
+    }
   }
 
   /* The roadmap board's dotted ground; it drifts a little slower than what lies on it. */

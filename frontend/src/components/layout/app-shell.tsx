@@ -335,10 +335,10 @@ function ShellFrame() {
             Skip to content
           </a>
 
-          {/* Desktop navigation: full, or narrowed to icons. Matte black, beside the pale desk. */}
+          {/* Desktop navigation: full, or narrowed to icons. */}
           <aside
             className={cn(
-              'theme-ink sticky top-0 hidden h-svh shrink-0 border-r border-line bg-desk lg:block',
+              'sticky top-0 hidden h-svh shrink-0 border-r border-line bg-surface-mist lg:block',
               collapsed ? 'w-14' : 'w-62',
             )}
           >
@@ -363,7 +363,7 @@ function ShellFrame() {
               />
               <aside
                 aria-label="Navigation"
-                className="theme-ink absolute inset-y-0 left-0 w-72 max-w-[85%] animate-slide-from-left border-r border-line bg-desk shadow-dialog"
+                className="absolute inset-y-0 left-0 w-72 max-w-[85%] animate-slide-from-left border-r border-line bg-surface-mist shadow-dialog"
               >
                 <IconButton
                   label="Close navigation"

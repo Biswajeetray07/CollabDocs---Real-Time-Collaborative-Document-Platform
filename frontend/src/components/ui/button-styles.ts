@@ -11,7 +11,7 @@ const base =
 const pressed = 'hover:-translate-y-px active:translate-y-0'
 
 const variants: Record<ButtonVariant, string> = {
-  // The one filled action per view: matte black on paper, coral on black.
+  // The one filled action per view: coral red.
   primary: `bg-primary text-on-primary shadow-button hover:bg-primary-hover ${pressed}`,
   // A card of paper beside the primary action.
   secondary: `bg-canvas text-ink-strong shadow-stock hover:bg-surface-mist ${pressed}`,
