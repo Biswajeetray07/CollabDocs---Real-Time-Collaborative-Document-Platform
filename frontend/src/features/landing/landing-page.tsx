@@ -1,8 +1,10 @@
 import { useState, type CSSProperties } from 'react'
 import { Link } from 'react-router'
+import { exploded, hub, riffle } from '@lucasmarkes/hairline'
 import { CheckIcon, SparkleIcon } from '@/components/icons'
 import { Logo } from '@/components/layout/logo'
 import { buttonStyles } from '@/components/ui/button-styles'
+import { Figure } from '@/components/ui/figure'
 import { PRESENCE_COLORS } from '@/features/editor/presence'
 import { cn } from '@/lib/cn'
 import { useDocumentTitle } from '@/lib/document-title'
@@ -43,8 +45,9 @@ const drift = (pixels: number): CSSProperties => ({
  * "/" for visitors who are not signed in (see RequireAuth): what CollabDocs is, shown with its
  * own pages. Everything said here is something the app does.
  *
- * Matte black opens and closes the page and holds the six kinds; white paper lies on it. Yellow
- * is used once as a field (the band of kinds), coral once (the last call), teal for what is live.
+ * Matte black opens and closes the page and holds the six kinds and the three steps; white paper
+ * lies on it. Yellow is used once as a field (the band of kinds), coral once (the last call),
+ * teal for what is live.
  */
 export default function LandingPage() {
   useDocumentTitle('Write documents together')
@@ -212,32 +215,61 @@ function Features() {
   )
 }
 
-/** A real order: each step needs the one before it. */
+/**
+ * A real order: each step needs the one before it. Each has a drawing that answers the pointer,
+ * lit in one of the page's three colours.
+ */
 const firstSteps = [
-  ['Create a workspace', 'One place for a team, with its own folders, members and chat.'],
-  ['Invite your team', 'By email, each with a role: admin, editor or viewer.'],
-  ['Pick a kind of document', 'Start writing, and everyone you invited can join in at once.'],
+  {
+    title: 'Create a workspace',
+    text: 'One place for a team, with its own folders, members and chat.',
+    draw: exploded,
+    drawing: 'A window opening into its layers',
+    lit: 'var(--color-sky)',
+  },
+  {
+    title: 'Invite your team',
+    text: 'By email, each with a role: admin, editor or viewer.',
+    draw: hub,
+    drawing: 'Eight tiles joined to a hub',
+    lit: 'var(--color-brand)',
+  },
+  {
+    title: 'Pick a kind of document',
+    text: 'Start writing, and everyone you invited can join in at once.',
+    draw: riffle,
+    drawing: 'A tray of cards, one of them standing up',
+    lit: 'var(--color-amber)',
+  },
 ]
 
+/** The three steps, on black: line drawings read best there. */
 function HowItWorks() {
   return (
-    <section id="how" aria-labelledby="how-title" className={cn(column, anchored, 'py-24')}>
-      <Reveal>
-        <h2 id="how-title" className={sectionTitle}>
-          Three steps to your first shared page
-        </h2>
-      </Reveal>
-      <ol className="mt-12 grid gap-x-10 md:grid-cols-3">
-        {firstSteps.map(([title, text], index) => (
-          <li key={title}>
-            <Reveal delay={index * 80} className="flex h-full flex-col gap-3 border-t-2 border-ink-strong py-6">
-              <span className="font-display text-hero font-extrabold text-sky-deep">{index + 1}</span>
-              <h3 className="text-heading">{title}</h3>
-              <p className="text-body text-ink-muted">{text}</p>
-            </Reveal>
-          </li>
-        ))}
-      </ol>
+    <section id="how" aria-labelledby="how-title" className={cn(anchored, 'theme-ink bg-desk')}>
+      <div className={cn(column, 'py-24')}>
+        <Reveal>
+          <h2 id="how-title" className={sectionTitle}>
+            Three steps to your first shared page
+          </h2>
+        </Reveal>
+        <ol className="mt-12 grid gap-x-10 gap-y-14 md:grid-cols-3">
+          {firstSteps.map(({ title, text, draw, drawing, lit }, index) => (
+            <li key={title}>
+              <Reveal delay={index * 80} className="flex h-full flex-col gap-6">
+                <Figure draw={draw} label={drawing} lit={lit} />
+                <div className="flex flex-col gap-3 border-t border-line pt-6">
+                  <span className="font-display text-hero font-extrabold" style={{ color: lit }}>
+                    {index + 1}
+                  </span>
+                  <h3 className="text-heading">{title}</h3>
+                  <p className="text-body text-ink-muted">{text}</p>
+                </div>
+              </Reveal>
+            </li>
+          ))}
+        </ol>
+      </div>
     </section>
   )
 }

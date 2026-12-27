@@ -58,7 +58,7 @@ export function Dialog({
         if (event.target === event.currentTarget) onClose()
       }}
       className={cn(
-        'm-auto w-[calc(100%-2rem)] rounded-dialog bg-canvas p-0 text-ink shadow-dialog ring-1 ring-line-soft open:animate-rise-in backdrop:bg-ink-strong/30 backdrop:backdrop-blur-[2px]',
+        'm-auto w-[calc(100%-2rem)] rounded-dialog bg-canvas p-0 text-ink shadow-dialog ring-1 ring-line-soft open:animate-rise-in backdrop:animate-fade-in backdrop:bg-ink-strong/30 backdrop:backdrop-blur-[2px]',
         widths[size],
       )}
     >

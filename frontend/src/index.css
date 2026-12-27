@@ -163,8 +163,33 @@
    */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  /* A drawer coming in from the window's edge. */
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --animate-fade-in: fade-in 160ms var(--ease-out);
   --animate-rise-in: rise-in 240ms var(--ease-out);
+  /* A menu grows out of its button: give it the corner it opens from (`origin-top-right`). */
+  --animate-pop-in: pop-in 160ms var(--ease-out);
+  --animate-slide-from-left: slide-from-left 300ms var(--ease-drawer);
+  --animate-slide-from-right: slide-from-right 300ms var(--ease-drawer);
+
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      scale: 0.96;
+    }
+  }
+
+  @keyframes slide-from-left {
+    from {
+      translate: -100% 0;
+    }
+  }
+
+  @keyframes slide-from-right {
+    from {
+      translate: 100% 0;
+    }
+  }
 
   @keyframes fade-in {
     from {
@@ -198,6 +223,21 @@
  * rather than with classes). Long-form reading size, generous rhythm, tokens only.
  */
 @layer components {
+  /*
+   * A line drawing that answers the pointer (components/ui/figure.tsx). Its plates are filled, to
+   * hide what is drawn behind them, so they take the colour of the ground it lies on: the desk,
+   * which is matte black inside `.theme-ink`. On another ground, set `--figure-ground`.
+   */
+  .figure {
+    aspect-ratio: 5 / 4;
+    --hairline-plate: var(--figure-ground, var(--color-desk));
+    --hairline-hi: var(--figure-lit, var(--color-ink-strong));
+    --hairline-edge: color-mix(in oklch, var(--color-ink-faint) 70%, var(--hairline-plate));
+    --hairline-mid: var(--color-line-strong);
+    --hairline-lo: var(--color-line);
+    --hairline-stroke: 1.1;
+  }
+
   .doc-prose {
     min-height: 40svh;
     outline: none;
@@ -968,6 +1008,12 @@
 
     --color-grey-wash: oklch(28% 0.004 80);
     --color-grey-deep: oklch(82% 0.005 80);
+  }
+
+  /* What can be pressed shows the hand (the browser's own choice for a button is the arrow). */
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
   }
 
   /* One visible keyboard focus style everywhere. */

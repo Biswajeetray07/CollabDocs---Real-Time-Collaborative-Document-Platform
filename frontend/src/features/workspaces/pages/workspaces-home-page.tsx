@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { DocumentIcon, PlusIcon } from '@/components/icons'
+import { drawer } from '@lucasmarkes/hairline'
+import { PlusIcon } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Eyebrow } from '@/components/ui/eyebrow'
+import { Figure } from '@/components/ui/figure'
 import { QueryError } from '@/components/ui/query-error'
 import { PageSpinner } from '@/components/ui/spinner'
 import { useCurrentUser } from '@/features/auth/session'
@@ -63,7 +65,15 @@ export default function WorkspacesHomePage() {
         />
       ) : workspaces.data.length === 0 ? (
         <EmptyState
-          icon={<DocumentIcon className="size-5" />}
+          // The card is white paper, so the drawing's ground is too.
+          figure={
+            <Figure
+              draw={drawer}
+              label="A filing cabinet with an empty drawer"
+              lit="var(--color-sky)"
+              className="w-64 max-w-full [--figure-ground:var(--color-canvas)]"
+            />
+          }
           title="Create your first workspace"
           description="A workspace holds your team's documents, folders and chat. Invite people once it's set up."
           action={

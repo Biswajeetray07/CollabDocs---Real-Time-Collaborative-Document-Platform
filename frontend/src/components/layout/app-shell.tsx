@@ -363,7 +363,7 @@ function ShellFrame() {
               />
               <aside
                 aria-label="Navigation"
-                className="theme-ink absolute inset-y-0 left-0 w-72 max-w-[85%] animate-rise-in border-r border-line bg-desk shadow-dialog"
+                className="theme-ink absolute inset-y-0 left-0 w-72 max-w-[85%] animate-slide-from-left border-r border-line bg-desk shadow-dialog"
               >
                 <IconButton
                   label="Close navigation"

@@ -170,7 +170,7 @@ export default function SearchDialog({ workspaceId, onClose }: SearchDialogProps
         // A click on the backdrop lands on the <dialog> itself.
         if (event.target === event.currentTarget) onClose()
       }}
-      className="mx-auto mt-[10svh] mb-auto w-[calc(100%-2rem)] max-w-2xl overflow-hidden rounded-dialog bg-canvas p-0 text-ink shadow-dialog ring-1 ring-line-soft open:animate-rise-in backdrop:bg-ink-strong/30 backdrop:backdrop-blur-[2px] max-sm:m-0 max-sm:h-svh max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:rounded-none"
+      className="mx-auto mt-[10svh] mb-auto w-[calc(100%-2rem)] max-w-2xl overflow-hidden rounded-dialog bg-canvas p-0 text-ink shadow-dialog ring-1 ring-line-soft backdrop:bg-ink-strong/30 backdrop:backdrop-blur-[2px] max-sm:m-0 max-sm:h-svh max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:rounded-none"
     >
       <div className="flex max-h-[min(36rem,80svh)] flex-col max-sm:h-full max-sm:max-h-none">
         <div className="flex shrink-0 items-center gap-2 border-b border-line-soft px-4 py-3">
