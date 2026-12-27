@@ -1,9 +1,9 @@
 import { useEffect } from 'react'
 
-/** How much of a wheel's movement the page takes: about a third, so a small turn moves it a little. */
-const WHEEL_SHARE = 0.32
+/** How much of a wheel's movement the page takes: under half, so a small turn moves it a little. */
+const WHEEL_SHARE = 0.46
 /** The part of the way still to go that is covered each frame: the page glides, it does not jump. */
-const GLIDE = 0.1
+const GLIDE = 0.18
 
 /**
  * Makes the mouse wheel (and a touchpad) move the page more slowly and evenly while this page is

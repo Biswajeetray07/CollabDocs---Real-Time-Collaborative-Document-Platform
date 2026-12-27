@@ -11,7 +11,7 @@ interface Feature {
   text: string
   /** How many of the grid's twelve columns it takes on a wide screen. */
   wide: string
-  /** A warm near-black card instead of a white one: four of the seven. */
+  /** A dark card instead of a white one: four of the seven. */
   dark?: boolean
   /** A piece of the app, or a drawing, that shows it. Decoration: not read out. */
   picture: ReactNode
@@ -135,9 +135,8 @@ const features: Feature[] = [
 /**
  * What a team gets around the page: seven cards of two sizes. Each opens with a picture (a piece
  * of the app as white paper, or a line drawing that answers the pointer) and says what it is
- * below. They lie on a panel of the page's warm near-black: three are white and stand out (left,
- * right, then the middle, down the rows) and four are dark like the panel: light and dark of one
- * warm tone.
+ * below. They lie on a panel of warm near-black: three are white and stand out (left, right, then
+ * the middle, down the rows) and four are dark like the panel, a step lighter.
  */
 export function FeatureCards() {
   return (
