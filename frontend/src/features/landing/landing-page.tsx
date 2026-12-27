@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { CheckIcon, SparkleIcon } from '@/components/icons'
 import { Logo } from '@/components/layout/logo'
 import { buttonStyles } from '@/components/ui/button-styles'
+import { PRESENCE_COLORS } from '@/features/editor/presence'
 import { cn } from '@/lib/cn'
 import { useDocumentTitle } from '@/lib/document-title'
 import { DraftToApproved } from './draft-to-approved'
@@ -28,21 +29,29 @@ const places = [
 ]
 
 const navLink =
-  'rounded-field px-2.5 py-1.5 text-ui text-ink-muted transition-colors hover:text-ink-strong'
+  'landing-link rounded-field px-2.5 py-1.5 text-ui text-ink-muted transition-colors duration-200 hover:text-ink-strong'
 
 /** For the parts of the first screen: each arrives a moment after the one before. */
 const after = (delay: number) => ({ '--delay': `${delay}ms` }) as CSSProperties
 
+/** How far a layer moves while its section crosses the window: nearer things move more. */
+const drift = (pixels: number): CSSProperties => ({
+  translate: `0 calc((var(--p, 0.5) - 0.5) * ${-pixels}px)`,
+})
+
 /**
  * "/" for visitors who are not signed in (see RequireAuth): what CollabDocs is, shown with its
  * own pages. Everything said here is something the app does.
+ *
+ * Matte black opens and closes the page and holds the six kinds; white paper lies on it. Yellow
+ * is used once as a field (the band of kinds), coral once (the last call), teal for what is live.
  */
 export default function LandingPage() {
   useDocumentTitle('Write documents together')
 
   return (
     <div className="landing-page min-h-svh desk">
-      <header className="sticky top-0 z-30 border-b border-line bg-desk/85 backdrop-blur">
+      <header className="theme-ink sticky top-0 z-30 border-b border-line bg-desk/90 backdrop-blur">
         <div className={cn(column, 'flex h-16 items-center gap-6')}>
           <a href="#top" aria-label="CollabDocs, to the top of the page" className="rounded-field">
             <Logo />
@@ -55,7 +64,8 @@ export default function LandingPage() {
             ))}
           </nav>
           <nav aria-label="Account" className="ml-auto flex items-center gap-1 sm:gap-2">
-            <Link to="/login" className={buttonStyles({ variant: 'ghost' })}>
+            {/* On a phone the first screen's own buttons say it; the bar keeps one. */}
+            <Link to="/login" className={buttonStyles({ variant: 'ghost', className: 'max-sm:hidden' })}>
               Log in
             </Link>
             <Link to="/register" className={buttonStyles()}>
@@ -63,11 +73,12 @@ export default function LandingPage() {
             </Link>
           </nav>
         </div>
+        <div aria-hidden="true" className="landing-progress absolute inset-x-0 -bottom-px h-0.5 bg-brand" />
       </header>
 
       <main id="top">
         <Hero />
-        <Facts />
+        <KindsStrip />
         <DraftToApproved />
         <Features />
         <Kinds />
@@ -85,26 +96,104 @@ export default function LandingPage() {
   )
 }
 
-/** What there is, counted: every number here can be checked in the app. */
-const facts = [
-  ['6', 'kinds of document'],
-  ['5', 'research paper formats'],
-  ['3', 'resume designs'],
-  ['4', 'roles in a workspace'],
+/** The people at work in the page of the first screen. */
+const writers = [
+  { initial: 'P', color: PRESENCE_COLORS[1] },
+  { initial: 'A', color: PRESENCE_COLORS[3] },
+  { initial: 'M', color: PRESENCE_COLORS[5] },
 ]
 
-function Facts() {
+function Hero() {
+  const hero = useScrollProgress<HTMLElement>('through')
+
   return (
-    <section aria-label="CollabDocs in numbers" className={cn(column, 'pb-8')}>
-      <dl className="grid grid-cols-2 border-y border-line md:grid-cols-4">
-        {facts.map(([count, what]) => (
-          <div key={what} className="flex flex-col-reverse gap-1 px-1 py-6 md:px-6 md:first:pl-1">
-            <dt className="text-body text-ink-muted">{what}</dt>
-            <dd className="font-display text-hero font-extrabold text-ink-strong">{count}</dd>
+    <section ref={hero} className="overflow-clip bg-night">
+      <div
+        className={cn(
+          column,
+          'grid items-center gap-14 pt-14 pb-24 lg:min-h-[calc(100svh-4rem)] lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-12 lg:py-20',
+        )}
+      >
+        <div className="theme-ink flex flex-col items-start gap-7">
+          <h1 className="text-giant font-extrabold">
+            <span className="landing-line">
+              <span>Write it together,</span>
+            </span>
+            <span className="landing-line">
+              <span style={after(90)}>at the same time.</span>
+            </span>
+          </h1>
+          <p className="landing-enter max-w-md text-body-lg text-ink-muted" style={after(220)}>
+            One workspace for your team&apos;s documents, PRDs, roadmaps, papers, posts and resumes.
+            Everyone edits the same page live.
+          </p>
+          <div className="landing-enter flex flex-wrap gap-3" style={after(320)}>
+            <Link to="/register" className={buttonStyles({ size: 'lg' })}>
+              Create an account
+            </Link>
+            <Link to="/login" className={buttonStyles({ variant: 'secondary', size: 'lg' })}>
+              Log in
+            </Link>
           </div>
-        ))}
-      </dl>
+        </div>
+
+        {/* White paper on the black: the page, and two small things lying nearer than it. */}
+        <div className="landing-enter relative" style={after(200)}>
+          <div style={drift(140)}>
+            <PrdSheet step={0} className="lg:-rotate-1" />
+          </div>
+          <p
+            aria-hidden="true"
+            style={drift(260)}
+            className="absolute -top-5 left-4 flex items-center gap-2.5 rounded-full bg-night-raised py-1.5 pr-3.5 pl-1.5 text-small font-medium text-white shadow-popover ring-1 ring-white/10 select-none ring-inset sm:-left-5"
+          >
+            <span className="flex -space-x-1.5">
+              {writers.map(({ initial, color }) => (
+                <span
+                  key={initial}
+                  className="flex size-6 items-center justify-center rounded-full text-micro font-semibold text-white ring-2 ring-night-raised"
+                  style={{ backgroundColor: color }}
+                >
+                  {initial}
+                </span>
+              ))}
+            </span>
+            3 people writing
+          </p>
+          <p
+            aria-hidden="true"
+            style={drift(40)}
+            className="absolute right-6 -bottom-4 flex rotate-2 items-center gap-1.5 rounded-full bg-amber px-3.5 py-1.5 text-small font-semibold text-night shadow-popover select-none"
+          >
+            <CheckIcon className="size-4" />
+            Saved
+          </p>
+        </div>
+      </div>
     </section>
+  )
+}
+
+const kindNames = ['Documents', 'PRDs', 'Roadmaps', 'Research papers', 'Blog posts', 'Resumes']
+
+/**
+ * The six kinds in the highlighter's yellow, sliding past as the page scrolls. Decoration: the
+ * section on kinds, further down, says it.
+ */
+function KindsStrip() {
+  const strip = useScrollProgress<HTMLDivElement>('through')
+
+  return (
+    <div ref={strip} aria-hidden="true" className="overflow-clip bg-amber py-5 select-none md:py-6">
+      <p className="landing-strip flex w-max items-center gap-8 font-display text-hero font-extrabold whitespace-nowrap text-night md:gap-12 md:text-giant">
+        {[...kindNames, ...kindNames].map((name, index) => (
+          <span key={`${name}-${index}`} className="flex items-center gap-8 md:gap-12">
+            {name}
+            <span className="size-2.5 rounded-full bg-night md:size-3.5" />
+          </span>
+        ))}
+      </p>
+    </div>
   )
 }
 
@@ -141,7 +230,7 @@ function HowItWorks() {
       <ol className="mt-12 grid gap-x-10 md:grid-cols-3">
         {firstSteps.map(([title, text], index) => (
           <li key={title}>
-            <Reveal delay={index * 80} className="flex h-full flex-col gap-3 border-t-2 border-sky py-6">
+            <Reveal delay={index * 80} className="flex h-full flex-col gap-3 border-t-2 border-ink-strong py-6">
               <span className="font-display text-hero font-extrabold text-sky-deep">{index + 1}</span>
               <h3 className="text-heading">{title}</h3>
               <p className="text-body text-ink-muted">{text}</p>
@@ -179,12 +268,12 @@ function Questions() {
 
 const footerTitle = 'text-small font-medium text-ink-muted'
 const footerLink =
-  'rounded-chip text-ui text-ink-strong underline decoration-transparent underline-offset-4 transition-colors hover:decoration-sky'
+  'rounded-chip text-ui text-ink-strong underline decoration-transparent underline-offset-4 transition-colors duration-200 hover:decoration-brand'
 
 function Footer() {
   return (
-    <footer className="border-t border-line">
-      <div className={cn(column, 'grid gap-10 py-14 sm:grid-cols-2 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]')}>
+    <footer className="theme-ink bg-desk">
+      <div className={cn(column, 'grid gap-10 py-16 sm:grid-cols-2 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]')}>
         <div className="flex flex-col items-start gap-4">
           <Logo />
           <p className="max-w-xs text-body text-ink-muted">
@@ -216,44 +305,6 @@ function Footer() {
         © 2026 CollabDocs
       </p>
     </footer>
-  )
-}
-
-function Hero() {
-  const hero = useScrollProgress<HTMLElement>('through')
-
-  return (
-    <section
-      ref={hero}
-      className={cn(
-        column,
-        'grid items-center gap-12 pt-14 pb-20 lg:min-h-[calc(100svh-4rem)] lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:py-16',
-      )}
-    >
-      <div className="flex flex-col items-start gap-6">
-        <h1 className="landing-enter text-giant font-extrabold">
-          Write it together, at the same time.
-        </h1>
-        <p className="landing-enter max-w-md text-body-lg text-ink-muted" style={after(90)}>
-          One workspace for your team&apos;s documents, PRDs, roadmaps, papers, posts and resumes.
-          Everyone edits the same page live.
-        </p>
-        <div className="landing-enter flex flex-wrap gap-3" style={after(180)}>
-          <Link to="/register" className={buttonStyles({ size: 'lg' })}>
-            Create an account
-          </Link>
-          <Link to="/login" className={buttonStyles({ variant: 'secondary', size: 'lg' })}>
-            Log in
-          </Link>
-        </div>
-      </div>
-      <div className="landing-enter" style={after(120)}>
-        {/* The page leaves a little faster than the words beside it. */}
-        <div style={{ translate: '0 calc((var(--p, 0.5) - 0.5) * -140px)' }}>
-          <PrdSheet step={0} className="lg:-rotate-1" />
-        </div>
-      </div>
-    </section>
   )
 }
 
@@ -314,46 +365,60 @@ const kinds = [
   },
 ]
 
+/** The six kinds, on black: the list is the control, the white sheet beside it the answer. */
 function Kinds() {
   const [chosen, setChosen] = useState(0)
   const kind = kinds[chosen]
 
   return (
-    <section id="kinds" aria-labelledby="kinds-title" className={cn(column, anchored, 'py-24')}>
-      <Reveal>
-        <h2 id="kinds-title" className={cn(sectionTitle, 'max-w-2xl')}>
-          Six kinds of document, each with its own tools
-        </h2>
-      </Reveal>
-      <div className="mt-12 grid gap-10 md:grid-cols-[minmax(0,4fr)_minmax(0,6fr)] md:gap-14">
-        <ul className="flex flex-col border-b border-line">
-          {kinds.map(({ name }, index) => (
-            <li key={name} className="border-t border-line">
-              <button
-                type="button"
-                aria-pressed={index === chosen}
-                onClick={() => setChosen(index)}
-                className={cn(
-                  'w-full py-4 text-left font-display text-heading font-bold transition-colors md:text-title',
-                  index === chosen ? 'text-sky-deep' : 'text-ink-muted hover:text-ink-strong',
-                )}
-              >
-                {name}
-              </button>
-            </li>
-          ))}
-        </ul>
-        <div aria-live="polite" className="rounded-panel bg-canvas p-7 shadow-sheet sm:p-10">
-          <h3 className="text-title">{kind.name}</h3>
-          <p className="mt-2 text-body-lg text-ink-muted">{kind.line}</p>
-          <ul className="mt-8 flex flex-col">
-            {kind.has.map((item) => (
-              <li key={item} className="flex items-start gap-3 border-t border-line py-3.5 text-body">
-                <CheckIcon className="mt-0.5 size-5 shrink-0 text-sky-deep" />
-                {item}
+    <section id="kinds" aria-labelledby="kinds-title" className={cn(anchored, 'bg-night')}>
+      <div className={cn(column, 'py-24')}>
+        <Reveal className="theme-ink">
+          <h2 id="kinds-title" className={cn(sectionTitle, 'max-w-2xl')}>
+            Six kinds of document, each with its own tools
+          </h2>
+        </Reveal>
+        <div className="mt-12 grid gap-10 md:grid-cols-[minmax(0,4fr)_minmax(0,6fr)] md:gap-14">
+          <ul className="theme-ink flex flex-col border-b border-line">
+            {kinds.map(({ name }, index) => (
+              <li key={name} className="border-t border-line">
+                <button
+                  type="button"
+                  aria-pressed={index === chosen}
+                  onClick={() => setChosen(index)}
+                  className={cn(
+                    'flex w-full items-center justify-between gap-4 py-4 text-left font-display text-heading font-bold transition-colors duration-200 md:text-title',
+                    index === chosen ? 'text-ink-strong' : 'text-ink-faint hover:text-ink-strong',
+                  )}
+                >
+                  {name}
+                  {/* The highlighter's dot marks the one that is open. */}
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'size-2.5 shrink-0 rounded-full bg-amber transition-[scale,opacity] duration-300 ease-out',
+                      index !== chosen && 'scale-50 opacity-0',
+                    )}
+                  />
+                </button>
               </li>
             ))}
           </ul>
+          <div aria-live="polite" className="rounded-panel bg-canvas p-7 shadow-sheet sm:p-10">
+            {/* Keyed by the kind, so choosing another brings its sheet in afresh. */}
+            <div key={kind.name} className="animate-rise-in">
+              <h3 className="text-title">{kind.name}</h3>
+              <p className="mt-2 text-body-lg text-ink-muted">{kind.line}</p>
+              <ul className="mt-8 flex flex-col">
+                {kind.has.map((item) => (
+                  <li key={item} className="flex items-start gap-3 border-t border-line py-3.5 text-body">
+                    <CheckIcon className="mt-0.5 size-5 shrink-0 text-sky-deep" />
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -417,7 +482,7 @@ function Assistant() {
           aria-hidden="true"
           className="flex flex-col gap-4 rounded-panel bg-canvas p-6 text-small shadow-sheet select-none sm:p-8"
         >
-          <p className="max-w-[85%] self-end rounded-card bg-surface-soft px-3 py-2 text-ink-strong">
+          <p className="max-w-[85%] self-end rounded-card bg-surface-soft px-3.5 py-2 text-ink-strong">
             Shorten the problem section.
           </p>
           <div className="flex gap-2.5">
@@ -426,7 +491,7 @@ function Assistant() {
             </span>
             <div className="flex min-w-0 flex-1 flex-col gap-3">
               <p>I reworded the first sentence. The change is marked in the text.</p>
-              <div className="flex flex-col gap-2 rounded-card p-3 ring-1 ring-line ring-inset">
+              <div className="flex flex-col gap-2 rounded-card p-3.5 ring-1 ring-line ring-inset">
                 <p className="font-medium text-ink-strong">1 reworded</p>
                 <p>
                   <span className="edit-removed">
@@ -435,10 +500,10 @@ function Assistant() {
                   <span className="edit-added">A third of shoppers leave at payment.</span>
                 </p>
                 <p className="flex gap-1.5">
-                  <span className="rounded-card bg-primary px-3 py-1.5 font-medium text-on-primary">
+                  <span className="rounded-full bg-primary px-3.5 py-1.5 font-medium text-on-primary">
                     Accept all
                   </span>
-                  <span className="rounded-card px-3 py-1.5 font-medium text-ink-strong shadow-edge">
+                  <span className="rounded-full px-3.5 py-1.5 font-medium text-ink-strong shadow-edge">
                     Reject all
                   </span>
                 </p>
@@ -462,48 +527,52 @@ const roles: { name: string; can: boolean[] }[] = [
 function Roles() {
   return (
     <section aria-labelledby="roles" className={cn(column, 'py-24')}>
-      <h2 id="roles" className={sectionTitle}>
-        Who can do what
-      </h2>
-      <p className="mt-4 max-w-2xl text-body-lg text-ink-muted">
-        Everyone in a workspace has a role. On a single document, a member can also be made a
-        viewer, a commenter or an editor.
-      </p>
-      <div className="mt-10 overflow-x-auto rounded-panel bg-canvas shadow-sheet">
-        <table className="w-full min-w-136 border-collapse text-left text-body">
-          <thead>
-            <tr>
-              <td />
-              {abilities.map((ability) => (
-                <th key={ability} scope="col" className="px-5 py-4 text-small font-medium text-ink-muted">
-                  {ability}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {roles.map(({ name, can }) => (
-              <tr key={name} className="border-t border-line">
-                <th scope="row" className="px-5 py-4 font-semibold text-ink-strong">
-                  {name}
-                </th>
-                {can.map((yes, index) => (
-                  <td key={abilities[index]} className="px-5 py-4">
-                    {yes ? (
-                      <CheckIcon className="size-5 text-sky-deep" />
-                    ) : (
-                      <span aria-hidden="true" className="text-ink-faint">
-                        –
-                      </span>
-                    )}
-                    <span className="sr-only">{yes ? 'Yes' : 'No'}</span>
-                  </td>
+      <Reveal>
+        <h2 id="roles" className={sectionTitle}>
+          Who can do what
+        </h2>
+        <p className="mt-4 max-w-2xl text-body-lg text-ink-muted">
+          Everyone in a workspace has a role. On a single document, a member can also be made a
+          viewer, a commenter or an editor.
+        </p>
+      </Reveal>
+      <Reveal delay={90}>
+        <div className="mt-10 overflow-x-auto rounded-panel bg-canvas shadow-sheet">
+          <table className="w-full min-w-136 border-collapse text-left text-body">
+            <thead>
+              <tr>
+                <td />
+                {abilities.map((ability) => (
+                  <th key={ability} scope="col" className="px-5 py-4 text-small font-medium text-ink-muted">
+                    {ability}
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {roles.map(({ name, can }) => (
+                <tr key={name} className="border-t border-line">
+                  <th scope="row" className="px-5 py-4 font-semibold text-ink-strong">
+                    {name}
+                  </th>
+                  {can.map((yes, index) => (
+                    <td key={abilities[index]} className="px-5 py-4">
+                      {yes ? (
+                        <CheckIcon className="size-5 text-sky-deep" />
+                      ) : (
+                        <span aria-hidden="true" className="text-ink-faint">
+                          –
+                        </span>
+                      )}
+                      <span className="sr-only">{yes ? 'Yes' : 'No'}</span>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Reveal>
     </section>
   )
 }
@@ -544,16 +613,21 @@ function Exports() {
   )
 }
 
+/** The last call, on coral: the one place the brand's colour fills the window. */
 function Close() {
   return (
-    <section aria-labelledby="start" className="bg-primary text-on-primary">
-      <div className={cn(column, 'flex flex-col items-start gap-8 py-24')}>
-        <h2 id="start" className="text-giant font-extrabold text-on-primary">
-          Start with one page.
-        </h2>
-        <Link to="/register" className={buttonStyles({ variant: 'secondary', size: 'lg' })}>
-          Create an account
-        </Link>
+    <section aria-labelledby="start" className="bg-brand">
+      <div className={cn(column, 'flex flex-col items-start gap-8 py-24 md:py-32')}>
+        <Reveal>
+          <h2 id="start" className="text-giant font-extrabold text-night">
+            Start with one page.
+          </h2>
+        </Reveal>
+        <Reveal delay={90}>
+          <Link to="/register" className={buttonStyles({ size: 'lg' })}>
+            Create an account
+          </Link>
+        </Reveal>
       </div>
     </section>
   )

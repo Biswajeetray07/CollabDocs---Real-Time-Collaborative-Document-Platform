@@ -181,7 +181,7 @@ function ViewSwitch({ view, onChange }: { view: ItemView; onChange: (view: ItemV
     </IconButton>
   )
   return (
-    <div role="group" aria-label="Show as" className="flex items-center gap-0.5 rounded-field bg-ink-strong/6 p-0.5">
+    <div role="group" aria-label="Show as" className="flex items-center gap-0.5 rounded-full bg-ink-strong/6 p-0.5">
       {option('list', 'Show as a list', <RowsIcon className="size-4" />)}
       {option('grid', 'Show as a grid', <GridIcon className="size-4" />)}
     </div>
@@ -220,8 +220,8 @@ function Item({ entry, tree, workspaceId, view }: ItemProps) {
     <span
       className={cn(
         'flex size-8 shrink-0 items-center justify-center rounded-field',
-        // Coral for folders, teal for documents: the same in every list.
-        isFolder ? 'bg-brand-wash text-brand-deep' : 'bg-sky-wash text-sky-deep',
+        // Yellow for folders, teal for documents: the same in every list.
+        isFolder ? 'bg-amber-wash text-amber-deep' : 'bg-sky-wash text-sky-deep',
       )}
     >
       {entry.kind === 'folder' ? (
@@ -237,10 +237,10 @@ function Item({ entry, tree, workspaceId, view }: ItemProps) {
       <li
         {...(isFolder ? dropProps : {})}
         className={cn(
-          'relative rounded-card transition-shadow',
+          'relative rounded-card transition-[translate,box-shadow] duration-200 ease-out',
           isOver
             ? 'bg-sky-wash ring-1 ring-sky-line ring-inset'
-            : 'bg-canvas shadow-edge hover:shadow-stock',
+            : 'bg-canvas shadow-edge hover:-translate-y-0.5 hover:shadow-stock',
           isDragging && 'opacity-50',
         )}
       >

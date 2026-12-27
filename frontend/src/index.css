@@ -12,12 +12,13 @@
  * Every value below becomes a Tailwind class (bg-canvas, text-ink-muted, font-display,
  * text-ui, rounded-card, shadow-popover ...). The default Tailwind colour, font and text-size
  * scales are switched off on purpose, so screens can only use these tokens and stay
- * consistent as the app grows. Light mode only for now: a dark theme can later redefine the
- * same variables.
+ * consistent as the app grows. Parts that sit on matte black (the navigation, the first screen
+ * of the public page) redefine the same variables in `.theme-ink`, further down.
  *
- * The look: white paper on a pale desk, in daylight from the left. Teal green is what you can
- * act on (the main action, focus, selection, links); coral is the brand's warm mark (the logo,
- * what is new, what was settled). Everything else stays near white, so the page is the thing.
+ * The look: what lies on a writer's desk. White paper and matte black ink carry the page; black
+ * is also the main action. Teal is a teammate's cursor: focus, selection, links, what is live.
+ * Coral is the brand's mark (the logo, what is new, what was settled) and the main action on
+ * black. Yellow is the highlighter: comments, and what the eye should find first.
  */
 @theme {
   /* ── Colours ─────────────────────────────────────────────────────────── */
@@ -27,25 +28,29 @@
 
   /* Surfaces: the white sheet (documents, cards, panels), two steps of paper, then the desk */
   --color-canvas: #ffffff;
-  --color-surface-mist: oklch(98.4% 0.003 190);
-  --color-surface-soft: oklch(95.3% 0.005 190);
-  --color-desk: oklch(96.8% 0.004 190);
-  --color-desk-lit: oklch(98.4% 0.003 190);
+  --color-surface-mist: oklch(98.2% 0.002 90);
+  --color-surface-soft: oklch(95.2% 0.003 90);
+  --color-desk: oklch(96.6% 0.003 90);
+  --color-desk-lit: oklch(98.6% 0.002 90);
+
+  /* Matte black, as a surface. Fixed: unlike the others it is the same inside `.theme-ink`. */
+  --color-night: oklch(18.5% 0.004 80);
+  --color-night-raised: oklch(24% 0.005 80);
 
   /* Lines (faint edges instead of borders) */
-  --color-line-soft: oklch(93% 0.005 190);
-  --color-line: oklch(89% 0.006 190);
-  --color-line-strong: oklch(83% 0.008 190);
+  --color-line-soft: oklch(93% 0.003 90);
+  --color-line: oklch(89% 0.004 90);
+  --color-line-strong: oklch(82% 0.005 90);
 
-  /* Text: a cool near-black, never pure black */
-  --color-ink-strong: oklch(21% 0.015 200);
-  --color-ink: oklch(30% 0.014 200);
-  --color-ink-muted: oklch(47% 0.012 200);
-  --color-ink-faint: oklch(52% 0.011 200);
+  /* Text: matte black ink */
+  --color-ink-strong: oklch(19% 0.004 80);
+  --color-ink: oklch(29% 0.005 80);
+  --color-ink-muted: oklch(46% 0.006 80);
+  --color-ink-faint: oklch(52% 0.006 80);
 
-  /* Main action: deep teal green */
-  --color-primary: oklch(37% 0.07 185);
-  --color-primary-hover: oklch(43% 0.08 185);
+  /* Main action: matte black on paper (coral on black, see `.theme-ink`) */
+  --color-primary: oklch(19% 0.004 80);
+  --color-primary-hover: oklch(31% 0.005 80);
   --color-on-primary: #ffffff;
 
   /*
@@ -74,18 +79,19 @@
   --color-cyan-line: oklch(84% 0.085 152);
   --color-cyan-deep: oklch(37% 0.095 152);
 
-  --color-amber: oklch(76% 0.14 80);
-  --color-amber-wash: oklch(96% 0.04 90);
-  --color-amber-line: oklch(87% 0.09 88);
-  --color-amber-deep: oklch(40% 0.08 70);
+  /* The yellow of a highlighter: comments, warnings, and the loud band on the public page. */
+  --color-amber: oklch(87% 0.17 95);
+  --color-amber-wash: oklch(97% 0.055 100);
+  --color-amber-line: oklch(91% 0.13 98);
+  --color-amber-deep: oklch(40% 0.085 80);
 
   /* Only for text the assistant suggests adding (the pair of coral for removing) */
   --color-green-wash: oklch(96% 0.035 152);
   --color-green-line: oklch(82% 0.09 152);
   --color-green-deep: oklch(37% 0.095 152);
 
-  --color-grey-wash: oklch(94.5% 0.004 190);
-  --color-grey-deep: oklch(40% 0.012 200);
+  --color-grey-wash: oklch(94.5% 0.003 90);
+  --color-grey-deep: oklch(40% 0.006 80);
 
   /* ── Fonts ───────────────────────────────────────────────────────────── */
   --font-*: initial;
@@ -124,35 +130,41 @@
   --text-micro: 0.75rem; /* 12px: tags and counters only */
   --text-micro--line-height: 1.45;
 
-  /* ── Radii: the soft corners of cut paper ────────────────────────────── */
-  --radius-chip: 5px;
-  --radius-field: 6px;
-  --radius-card: 8px;
-  --radius-panel: 10px;
-  --radius-dialog: 12px;
+  /* ── Radii: soft corners that grow with the piece; buttons are pills ──── */
+  --radius-chip: 6px;
+  --radius-field: 8px;
+  --radius-card: 12px;
+  --radius-panel: 16px;
+  --radius-dialog: 20px;
 
   /*
    * ── Shadows ─────────────────────────────────────────────────────────────
    * One light, from the left: paper has a lit edge on top, a shaded one below, and casts to
    * the right. "stock" is a piece of paper (a button, a card), "sheet" a whole document.
    */
-  --shadow-button: 3px 3px 6px -4px oklch(30% 0.05 190 / 0.5);
+  --shadow-button: 3px 4px 10px -5px oklch(19% 0.01 80 / 0.55);
   /* The edge of a piece of paper lying flat: what you are on, in the navigation. */
   --shadow-edge:
-    inset 0 -1px 0 oklch(28% 0.03 210 / 0.06), 0 0 0 0.5px oklch(28% 0.03 210 / 0.26),
-    0 1px 0 oklch(28% 0.03 210 / 0.1);
+    inset 0 -1px 0 oklch(19% 0.01 80 / 0.05), 0 0 0 0.5px oklch(19% 0.01 80 / 0.24),
+    0 1px 0 oklch(19% 0.01 80 / 0.08);
   --shadow-stock:
-    inset 0 -1px 0 oklch(28% 0.03 210 / 0.06), 0 0 0 0.5px oklch(28% 0.03 210 / 0.26),
-    0 1px 0 oklch(28% 0.03 210 / 0.1), 3px 3px 6px -4px oklch(28% 0.03 210 / 0.28);
+    inset 0 -1px 0 oklch(19% 0.01 80 / 0.05), 0 0 0 0.5px oklch(19% 0.01 80 / 0.24),
+    0 1px 0 oklch(19% 0.01 80 / 0.08), 3px 4px 8px -5px oklch(19% 0.01 80 / 0.26);
   --shadow-sheet:
-    0 0 0 0.5px oklch(28% 0.03 210 / 0.22), 0 1px 0 oklch(28% 0.03 210 / 0.1),
-    14px 16px 30px -18px oklch(28% 0.03 210 / 0.3);
-  --shadow-popover: 0 0 0 0.5px oklch(28% 0.03 210 / 0.2), 6px 8px 24px -8px oklch(28% 0.03 210 / 0.26);
-  --shadow-dialog: 0 0 0 0.5px oklch(28% 0.03 210 / 0.2), 16px 24px 60px -20px oklch(28% 0.03 210 / 0.4);
+    0 0 0 0.5px oklch(19% 0.01 80 / 0.2), 0 1px 0 oklch(19% 0.01 80 / 0.08),
+    16px 20px 40px -22px oklch(19% 0.01 80 / 0.34);
+  --shadow-popover: 0 0 0 0.5px oklch(19% 0.01 80 / 0.18), 6px 10px 28px -10px oklch(19% 0.01 80 / 0.28);
+  --shadow-dialog: 0 0 0 0.5px oklch(19% 0.01 80 / 0.18), 16px 28px 70px -24px oklch(19% 0.01 80 / 0.45);
 
-  /* ── Motion ──────────────────────────────────────────────────────────── */
-  --animate-fade-in: fade-in 160ms ease-out;
-  --animate-rise-in: rise-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  /*
+   * ── Motion ──────────────────────────────────────────────────────────────
+   * One strong curve for what arrives or answers a press (`ease-out`), one for what moves
+   * across the screen (`ease-in-out`). The browser's own curves are too weak to be felt.
+   */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --animate-fade-in: fade-in 160ms var(--ease-out);
+  --animate-rise-in: rise-in 240ms var(--ease-out);
 
   @keyframes fade-in {
     from {
@@ -166,11 +178,11 @@
   @keyframes rise-in {
     from {
       opacity: 0;
-      transform: translateY(6px);
+      transform: translateY(8px) scale(0.985);
     }
     to {
       opacity: 1;
-      transform: translateY(0);
+      transform: translateY(0) scale(1);
     }
   }
 }
@@ -898,6 +910,64 @@
     letter-spacing: -0.01em;
     color: var(--color-ink-strong);
     text-wrap: balance;
+  }
+
+  /*
+   * Matte black parts: the navigation, the first screen of the public page, its footer. The same
+   * tokens, redefined for black, so everything inside (text, lines, buttons, tags, fields) follows
+   * without its own dark classes. White paper shown beside them stays outside this class.
+   */
+  .theme-ink {
+    color-scheme: dark;
+    color: var(--color-ink);
+
+    --color-canvas: var(--color-night-raised);
+    --color-surface-mist: oklch(21.5% 0.004 80);
+    --color-surface-soft: oklch(27% 0.005 80);
+    --color-desk: var(--color-night);
+    --color-desk-lit: oklch(22% 0.004 80);
+
+    --color-line-soft: oklch(26% 0.004 80);
+    --color-line: oklch(30% 0.005 80);
+    --color-line-strong: oklch(40% 0.006 80);
+
+    --color-ink-strong: oklch(97% 0.003 90);
+    --color-ink: oklch(89% 0.004 90);
+    --color-ink-muted: oklch(73% 0.006 90);
+    --color-ink-faint: oklch(64% 0.006 90);
+
+    /* On black the main action is coral, with black lettering. */
+    --color-primary: oklch(72% 0.165 32);
+    --color-primary-hover: oklch(78% 0.14 34);
+    --color-on-primary: oklch(19% 0.004 80);
+
+    --color-sky: oklch(76% 0.115 185);
+    --color-sky-wash: oklch(29% 0.04 185);
+    --color-sky-line: oklch(44% 0.07 185);
+    --color-sky-deep: oklch(84% 0.1 185);
+
+    --color-brand-wash: oklch(30% 0.05 32);
+    --color-brand-deep: oklch(80% 0.13 35);
+
+    --color-coral: oklch(68% 0.19 22);
+    --color-coral-wash: oklch(30% 0.06 22);
+    --color-coral-line: oklch(46% 0.1 22);
+    --color-coral-deep: oklch(80% 0.12 22);
+
+    --color-cyan-wash: oklch(29% 0.05 152);
+    --color-cyan-line: oklch(44% 0.08 152);
+    --color-cyan-deep: oklch(84% 0.12 152);
+
+    --color-amber-wash: oklch(31% 0.05 95);
+    --color-amber-line: oklch(50% 0.1 95);
+    --color-amber-deep: oklch(90% 0.15 97);
+
+    --color-green-wash: oklch(29% 0.05 152);
+    --color-green-line: oklch(44% 0.08 152);
+    --color-green-deep: oklch(84% 0.12 152);
+
+    --color-grey-wash: oklch(28% 0.004 80);
+    --color-grey-deep: oklch(82% 0.005 80);
   }
 
   /* One visible keyboard focus style everywhere. */

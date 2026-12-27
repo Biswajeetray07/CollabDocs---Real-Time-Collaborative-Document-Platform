@@ -29,7 +29,7 @@ export function RecentDocuments() {
             <RecentLink
               document={document}
               showWorkspace
-              className="bg-canvas p-4 shadow-edge transition-shadow hover:shadow-stock"
+              className="bg-canvas p-4 shadow-edge transition-[translate,box-shadow] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-stock"
             />
           </li>
         ))}

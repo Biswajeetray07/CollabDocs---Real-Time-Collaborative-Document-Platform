@@ -3,9 +3,11 @@ import { Link, useNavigate } from 'react-router'
 import { CheckIcon, ChevronDownIcon, HomeIcon, PlusIcon } from '@/components/icons'
 import { Menu, MenuItem, MenuSeparator } from '@/components/ui/menu'
 import { Spinner } from '@/components/ui/spinner'
+import { cn } from '@/lib/cn'
 import { useNavWorkspaceId } from '../last-workspace'
 import { useWorkspaceIdInUrl, useWorkspaces } from '../queries'
 import type { Workspace } from '../types'
+import { workspaceMarkColor } from '../workspace-mark'
 import { CreateWorkspaceDialog } from './create-workspace-dialog'
 import { RoleTag } from './role-tag'
 
@@ -132,7 +134,10 @@ function WorkspaceMark({ workspace }: { workspace: Workspace }) {
   return (
     <span
       aria-hidden="true"
-      className="flex size-6 shrink-0 items-center justify-center rounded-field bg-primary font-display text-caption font-bold text-on-primary uppercase"
+      className={cn(
+        'flex size-6 shrink-0 items-center justify-center rounded-chip font-display text-caption font-bold uppercase',
+        workspaceMarkColor(workspace.id),
+      )}
     >
       {workspace.name.trim().charAt(0) || '?'}
     </span>

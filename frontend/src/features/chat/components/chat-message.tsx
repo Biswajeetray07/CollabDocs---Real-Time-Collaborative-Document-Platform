@@ -120,7 +120,7 @@ export function MessageFrame({
       </div>
       {actions && (
         // Shown on hover or keyboard focus with a mouse; always on touch screens.
-        <div className="absolute top-0.5 right-1 flex gap-0.5 rounded-field bg-canvas p-0.5 shadow-stock pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100">
+        <div className="absolute top-0.5 right-1 flex gap-0.5 rounded-full bg-canvas p-0.5 shadow-stock pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100">
           {actions}
         </div>
       )}

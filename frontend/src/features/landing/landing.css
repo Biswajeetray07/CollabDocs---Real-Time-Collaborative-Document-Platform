@@ -1,7 +1,8 @@
 /*
- * The public home page's motion. One curve for everything that arrives; what follows the scroll
- * reads `--p` (use-scroll-progress.ts). With reduced motion the base rules in index.css end every
- * animation and transition at once, so the finished page is simply there.
+ * The public home page's motion. One curve for everything that arrives (`--ease-out`, index.css);
+ * what follows the scroll reads `--p` (use-scroll-progress.ts). With reduced motion the base
+ * rules in index.css end every animation and transition at once, so the finished page is simply
+ * there.
  */
 @layer components {
   /* A link in the page's bar glides to its section (not with reduced motion: see index.css). */
@@ -11,7 +12,7 @@
 
   /* The first screen, once: each part rises into place a moment after the one before. */
   .landing-enter {
-    animation: landing-enter 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: landing-enter 900ms var(--ease-out) both;
     animation-delay: var(--delay, 0ms);
   }
   @keyframes landing-enter {
@@ -21,17 +22,88 @@
     }
   }
 
-  /* A section's content, once, as it comes into view (reveal.tsx). */
+  /* The headline, once: each line comes up from behind its own lower edge. */
+  .landing-line {
+    display: block;
+    overflow: clip;
+    /* Room for the tails of letters, which the clip would otherwise cut. */
+    padding-block: 0.08em;
+    margin-block: -0.08em;
+  }
+  .landing-line > span {
+    display: block;
+    animation: landing-line 1000ms var(--ease-out) both;
+    animation-delay: var(--delay, 0ms);
+  }
+  @keyframes landing-line {
+    from {
+      translate: 0 110%;
+    }
+  }
+
+  /* A section's content, once, as it comes into view (reveal.tsx): up, and out of a soft blur. */
   .landing-reveal {
     opacity: 0;
-    translate: 0 16px;
+    translate: 0 24px;
+    filter: blur(6px);
     transition:
-      opacity 700ms cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0ms),
-      translate 700ms cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0ms);
+      opacity 800ms var(--ease-out) var(--delay, 0ms),
+      translate 800ms var(--ease-out) var(--delay, 0ms),
+      filter 800ms var(--ease-out) var(--delay, 0ms);
   }
   .landing-reveal[data-shown="true"] {
     opacity: 1;
     translate: none;
+    filter: none;
+  }
+
+  /* A link in the bar: its underline draws itself from the left. */
+  .landing-link {
+    position: relative;
+  }
+  .landing-link::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0.625rem;
+    bottom: 0.25rem;
+    height: 1.5px;
+    background-color: var(--color-brand);
+    scale: 0 1;
+    transform-origin: left;
+    transition: scale 250ms var(--ease-out);
+  }
+  .landing-link:focus-visible::after {
+    scale: 1 1;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .landing-link:hover::after {
+      scale: 1 1;
+    }
+  }
+
+  /*
+   * How far the page has been read: a coral line along the bottom of the bar. Drawn by the
+   * browser from the scroll position itself; where that is not supported there is no line.
+   */
+  .landing-progress {
+    scale: 0 1;
+    transform-origin: left;
+  }
+  @supports (animation-timeline: scroll()) {
+    .landing-progress {
+      animation: landing-progress linear both;
+      animation-timeline: scroll(root block);
+    }
+    @keyframes landing-progress {
+      to {
+        scale: 1 1;
+      }
+    }
+  }
+
+  /* The yellow band of the six kinds: its words slide past as the page scrolls. */
+  .landing-strip {
+    translate: calc(var(--p, 0) * -28%) 0;
   }
 
   /* The roadmap board's dotted ground; it drifts a little slower than what lies on it. */

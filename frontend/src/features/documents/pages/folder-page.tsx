@@ -37,7 +37,7 @@ export default function FolderPage() {
       {/* The path to it is in the top bar. */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-card bg-brand-wash text-brand-deep">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-card bg-amber-wash text-amber-deep">
             <FolderIcon className="size-5" />
           </span>
           <div className="flex min-w-0 flex-col gap-0.5">

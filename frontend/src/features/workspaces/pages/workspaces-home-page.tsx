@@ -10,6 +10,7 @@ import { useCurrentUser } from '@/features/auth/session'
 import { RecentDocuments } from '@/features/documents/components/recent-documents'
 import { ReceivedInvitations } from '@/features/members/components/received-invitations'
 import { SharedWithYou } from '@/features/sharing/components/shared-with-you'
+import { cn } from '@/lib/cn'
 import { useDocumentTitle } from '@/lib/document-title'
 import { formatDate } from '@/lib/format'
 import { useMinute } from '@/lib/use-now'
@@ -17,6 +18,7 @@ import { CreateWorkspaceDialog } from '../components/create-workspace-dialog'
 import { RoleTag } from '../components/role-tag'
 import { useWorkspaces } from '../queries'
 import type { Workspace } from '../types'
+import { workspaceMarkColor } from '../workspace-mark'
 
 /** An account's first day: "Welcome", not yet "Welcome back". */
 const NEW_FOR_MS = 24 * 60 * 60_000
@@ -94,10 +96,15 @@ function WorkspaceCard({ workspace }: { workspace: Workspace }) {
   return (
     <Link
       to={`/w/${workspace.id}`}
-      className="group flex h-full flex-col gap-4 rounded-card bg-canvas p-4 shadow-edge transition-shadow hover:shadow-stock"
+      className="group flex h-full flex-col gap-4 rounded-card bg-canvas p-4 shadow-edge transition-[translate,box-shadow] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-stock"
     >
       <div className="flex items-start justify-between gap-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-field bg-primary font-display text-body font-bold text-on-primary">
+        <span
+          className={cn(
+            'flex size-9 shrink-0 items-center justify-center rounded-field font-display text-body font-bold',
+            workspaceMarkColor(workspace.id),
+          )}
+        >
           {workspace.name.trim().charAt(0).toUpperCase() || '?'}
         </span>
         <RoleTag role={workspace.role} />
