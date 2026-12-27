@@ -4,7 +4,7 @@
 
 Most editors treat a resume, a research paper and a product spec as the same blank page. CollabDocs gives each one the tools it needs (citations for papers, approvals for product specs, publishing for blog posts, a visual board for roadmaps) while sharing one engine for live editing, permissions, versions and comments.
 
-### [Open the live app →](https://collabdocs.onrender.com)
+### [Open the live app →](https://collabdocs-rj0q.onrender.com)
 
 The demo runs on a free plan that sleeps when nobody is using it, so the first page can take about a minute to load.
 
@@ -32,7 +32,7 @@ The demo runs on a free plan that sleeps when nobody is using it, so the first p
 
 ## Try it in two minutes
 
-1. Open the [live app](https://collabdocs.onrender.com) and sign up. A verification code arrives by email.
+1. Open the [live app](https://collabdocs-rj0q.onrender.com) and sign up. A verification code arrives by email.
 2. Create a workspace, then a document of any type.
 3. Invite a second account and open the same document in another browser window to see live cursors and edits.
 4. Create a PRD or a research paper and ask the assistant for a draft. It appears as a suggestion you accept or reject.
