@@ -5,12 +5,12 @@ import { buttonStyles } from '@/components/ui/button-styles'
 import { Figure } from '@/components/ui/figure'
 import { useDocumentTitle } from '@/lib/document-title'
 
-/** A question mark that turns to look at the pointer. */
+/** A dark page with a question mark that turns to look at the pointer. */
 export default function NotFoundPage() {
   useDocumentTitle('Page not found')
 
   return (
-    <div className="flex min-h-svh flex-col bg-canvas">
+    <div className="on-ink flex min-h-svh flex-col bg-desk">
       <header className="px-6 py-6">
         <Link to="/" className="rounded-field" aria-label="CollabDocs home">
           <Logo />

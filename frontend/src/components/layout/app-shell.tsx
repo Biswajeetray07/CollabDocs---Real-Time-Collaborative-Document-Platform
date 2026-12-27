@@ -338,7 +338,8 @@ function ShellFrame() {
           {/* Desktop navigation: full, or narrowed to icons. */}
           <aside
             className={cn(
-              'sticky top-0 hidden h-svh shrink-0 border-r border-line bg-surface-mist lg:block',
+              // The navigation is the app's dark block, beside the light pages.
+              'on-ink sticky top-0 hidden h-svh shrink-0 border-r border-line bg-desk lg:block',
               collapsed ? 'w-14' : 'w-62',
             )}
           >
@@ -363,7 +364,7 @@ function ShellFrame() {
               />
               <aside
                 aria-label="Navigation"
-                className="absolute inset-y-0 left-0 w-72 max-w-[85%] animate-slide-from-left border-r border-line bg-surface-mist shadow-dialog"
+                className="on-ink absolute inset-y-0 left-0 w-72 max-w-[85%] animate-slide-from-left border-r border-line bg-desk shadow-dialog"
               >
                 <IconButton
                   label="Close navigation"

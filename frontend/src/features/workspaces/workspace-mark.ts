@@ -1,9 +1,12 @@
-/** The app's colours: coral, deep plum, plum and amber, each with lettering that reads. */
+/**
+ * The app's colours, each with lettering that reads on white pages and in the dark navigation
+ * alike (the tokens change there; amber does not, so its letter is always black).
+ */
 const MARK_COLORS = [
   'bg-primary text-on-primary',
   'bg-sky-deep text-canvas',
   'bg-sky text-canvas',
-  'bg-amber text-ink-strong',
+  'bg-amber text-black',
 ] as const
 
 /**
