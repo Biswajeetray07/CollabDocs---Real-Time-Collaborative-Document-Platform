@@ -9,6 +9,7 @@ import {
   query,
   riffle,
   stack,
+  terrain,
 } from '@lucasmarkes/hairline'
 import { CheckIcon, SparkleIcon } from '@/components/icons'
 import { Logo } from '@/components/layout/logo'
@@ -25,6 +26,7 @@ import { Reveal } from './reveal'
 import { SampleBoard } from './sample-board'
 import { ScrollFigure, type FigurePoint } from './scroll-figure'
 import { useScrollProgress } from './use-scroll-progress'
+import { useSlowWheel } from './use-slow-wheel'
 
 /** One width and side margin for every section. */
 const column = 'mx-auto w-full max-w-6xl px-5'
@@ -61,6 +63,7 @@ const drift = (pixels: number): CSSProperties => ({
  */
 export default function LandingPage() {
   useDocumentTitle('Write documents together')
+  useSlowWheel()
 
   return (
     <div className="landing-page min-h-svh bg-canvas">
@@ -326,44 +329,61 @@ function Questions() {
   )
 }
 
-const footerTitle = 'text-small font-medium text-ink-muted'
+/** A list's name is strong; its links are quiet until the pointer is on them. */
+const footerTitle = 'font-display text-body font-bold text-ink-strong'
 const footerLink =
-  'rounded-chip text-ui text-ink-strong underline decoration-transparent underline-offset-4 transition-colors duration-200 hover:decoration-brand'
+  'rounded-chip text-ui text-ink-muted underline decoration-transparent underline-offset-4 transition-colors duration-200 hover:text-ink-strong hover:decoration-brand'
 
+/**
+ * The lower half of the page's one dark closing block (the last call, above, is its upper half:
+ * same ground, and no line between them). The brand, with the way back up, and three lists of
+ * links. Nothing comes after it.
+ */
 function Footer() {
   return (
-    <footer className="border-t border-line">
-      <div className={cn(column, 'grid gap-10 py-16 sm:grid-cols-2 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]')}>
-        <div className="flex flex-col items-start gap-4">
-          <Logo />
-          <p className="max-w-xs text-body text-ink-muted">
-            Write, share and edit documents together, in real time.
-          </p>
-        </div>
-        <nav aria-label="Product" className="flex flex-col items-start gap-3">
-          <p className={footerTitle}>Product</p>
-          {places.map(({ href, label }) => (
-            <a key={href} href={href} className={footerLink}>
-              {label}
+    <footer className="on-ink bg-desk">
+      <div className={column}>
+        <div className="grid items-start gap-x-10 gap-y-12 pt-6 pb-16 sm:grid-cols-3 md:grid-cols-[minmax(0,4fr)_minmax(0,2fr)_minmax(0,2fr)_minmax(0,2fr)]">
+          <div className="flex flex-col items-start gap-4 sm:col-span-3 md:col-span-1">
+            <Logo />
+            <p className="max-w-xs text-body text-ink-muted">
+              Write, share and edit documents together, in real time.
+            </p>
+            <a href="#top" className={buttonStyles({ variant: 'secondary', size: 'sm' })}>
+              Back to the top
             </a>
-          ))}
-        </nav>
-        <nav aria-label="Your account" className="flex flex-col items-start gap-3">
-          <p className={footerTitle}>Your account</p>
-          <Link to="/register" className={footerLink}>
-            Create an account
-          </Link>
-          <Link to="/login" className={footerLink}>
-            Log in
-          </Link>
-          <Link to="/forgot-password" className={footerLink}>
-            Reset your password
-          </Link>
-        </nav>
+            <p className="text-small text-ink-faint">© 2026 CollabDocs</p>
+          </div>
+          <nav aria-label="Product" className="flex flex-col items-start gap-3">
+            <p className={footerTitle}>Product</p>
+            {places.map(({ href, label }) => (
+              <a key={href} href={href} className={footerLink}>
+                {label}
+              </a>
+            ))}
+          </nav>
+          <nav aria-label="Document types" className="flex flex-col items-start gap-3">
+            <p className={footerTitle}>Document types</p>
+            {kindNames.map((name) => (
+              <a key={name} href="#kinds" className={footerLink}>
+                {name}
+              </a>
+            ))}
+          </nav>
+          <nav aria-label="Your account" className="flex flex-col items-start gap-3">
+            <p className={footerTitle}>Your account</p>
+            <Link to="/register" className={footerLink}>
+              Create an account
+            </Link>
+            <Link to="/login" className={footerLink}>
+              Log in
+            </Link>
+            <Link to="/forgot-password" className={footerLink}>
+              Reset your password
+            </Link>
+          </nav>
+        </div>
       </div>
-      <p className={cn(column, 'border-t border-line py-6 text-small text-ink-muted')}>
-        © 2026 CollabDocs
-      </p>
     </footer>
   )
 }
@@ -755,21 +775,40 @@ function Exports() {
   )
 }
 
-/** The last call, on the soft white: large words and the one coral button. */
+/**
+ * The last call: the upper half of the page's one dark closing block (the footer is the lower
+ * half). Large words and the buttons, and beside them a field of pillars to play with.
+ */
 function Close() {
   return (
-    <section aria-labelledby="start" className="bg-surface-mist">
-      <div className={cn(column, 'flex flex-col items-start gap-8 py-24 md:py-32')}>
-        <Reveal>
-          <h2 id="start" className="text-giant font-extrabold">
-            Start with one page.
-          </h2>
-        </Reveal>
-        <Reveal delay={90}>
-          <Link to="/register" className={buttonStyles({ size: 'lg' })}>
-            Create an account
-          </Link>
-        </Reveal>
+    <section aria-labelledby="start" className="on-ink bg-desk">
+      <div
+        className={cn(
+          column,
+          'grid items-center gap-12 pt-24 pb-16 md:grid-cols-[minmax(0,6fr)_minmax(0,4fr)] md:pt-28',
+        )}
+      >
+        <div className="flex flex-col items-start gap-8">
+          <Reveal>
+            <h2 id="start" className="text-giant font-extrabold">
+              Start with one page.
+            </h2>
+          </Reveal>
+          <Reveal delay={90} className="flex flex-wrap gap-3">
+            <Link to="/register" className={buttonStyles({ size: 'lg' })}>
+              Create an account
+            </Link>
+            <Link to="/login" className={buttonStyles({ variant: 'secondary', size: 'lg' })}>
+              Log in
+            </Link>
+          </Reveal>
+        </div>
+        {/* The pillars rise under the pointer. */}
+        <Figure
+          draw={terrain}
+          label="A field of pillars that rise under the pointer"
+          className="mx-auto w-full max-w-sm max-md:hidden"
+        />
       </div>
     </section>
   )

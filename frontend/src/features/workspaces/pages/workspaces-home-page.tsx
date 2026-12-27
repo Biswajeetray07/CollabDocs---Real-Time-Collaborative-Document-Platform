@@ -37,7 +37,8 @@ export default function WorkspacesHomePage() {
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      {/* The greeting on a dark block, as the public page's sections open. */}
+      <div className="on-ink flex flex-wrap items-end justify-between gap-4 rounded-panel bg-desk p-6 shadow-sheet sm:p-8">
         <h1 className="text-title">
           {firstName ? `${greeting}, ${firstName}` : greeting}
         </h1>

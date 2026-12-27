@@ -10,11 +10,13 @@ export function MembersPreview({
   workspaceId,
   count,
   linkLabel,
+  className,
 }: {
   workspaceId: string
   count: number
   /** "Manage" for owners and admins, "View all" for others. */
   linkLabel: string
+  className?: string
 }) {
   const members = useMembers(workspaceId)
   const shown = members.data?.slice(0, SHOWN) ?? []
@@ -24,6 +26,7 @@ export function MembersPreview({
   return (
     <Tile
       title="Members"
+      className={className}
       action={
         <Link
           to="members"

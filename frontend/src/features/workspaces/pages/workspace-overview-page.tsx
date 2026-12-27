@@ -24,7 +24,8 @@ export default function WorkspaceOverviewPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      {/* The workspace's name on a dark block, as the public page's sections open. */}
+      <div className="on-ink flex flex-wrap items-end justify-between gap-4 rounded-panel bg-desk p-6 shadow-sheet sm:p-8">
         <div className="flex min-w-0 flex-col gap-2">
           <h1 className="truncate text-title">{workspace.name}</h1>
           <p className="flex items-center gap-2 text-small text-ink-muted">
@@ -50,7 +51,8 @@ export default function WorkspaceOverviewPage() {
       {/*
        * Two rows of tiles, a wide one and a narrow one in each. Tiles in a row are equally tall.
        * The second row fills the rest of a large screen (the 22rem is everything above it), and
-       * its tiles scroll inside, so neither list can make it taller.
+       * its tiles scroll inside, so neither list can make it taller. The wide tiles are white and
+       * the narrow ones dark, so each row is light and dark side by side.
        */}
       <div className="grid gap-4 lg:grid-cols-3">
         <RecentTile workspaceId={workspace.id} className="lg:col-span-2" />
@@ -58,6 +60,7 @@ export default function WorkspaceOverviewPage() {
           workspaceId={workspace.id}
           count={members}
           linkLabel={canInvite(workspace.role) ? 'Manage' : 'View all'}
+          className="on-ink"
         />
         <FolderContents
           folderId={null}
@@ -67,7 +70,7 @@ export default function WorkspaceOverviewPage() {
         />
         <ActivityPreview
           workspaceId={workspace.id}
-          className="max-h-104 lg:h-[max(24rem,calc(100svh-22rem))] lg:max-h-none"
+          className="on-ink max-h-104 lg:h-[max(24rem,calc(100svh-22rem))] lg:max-h-none"
         />
       </div>
     </div>

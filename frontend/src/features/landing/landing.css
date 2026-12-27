@@ -10,6 +10,14 @@
     scroll-behavior: smooth;
   }
 
+  /*
+   * The browser is not to nudge the scroll position when something above the window changes:
+   * with cards that stick and stack, that nudging shows as the page jumping ahead.
+   */
+  .landing-page {
+    overflow-anchor: none;
+  }
+
   /* The first screen, once: each part rises into place a moment after the one before. */
   .landing-enter {
     animation: landing-enter 900ms var(--ease-out) both;
@@ -41,20 +49,20 @@
     }
   }
 
-  /* A section's content, once, as it comes into view (reveal.tsx): up, and out of a soft blur. */
+  /*
+   * A section's content, once, as it comes into view (reveal.tsx): it fades in and rises. No
+   * blur: blurring a whole section costs the browser enough to make scrolling stutter.
+   */
   .landing-reveal {
     opacity: 0;
     translate: 0 24px;
-    filter: blur(6px);
     transition:
-      opacity 800ms var(--ease-out) var(--delay, 0ms),
-      translate 800ms var(--ease-out) var(--delay, 0ms),
-      filter 800ms var(--ease-out) var(--delay, 0ms);
+      opacity 600ms var(--ease-out) var(--delay, 0ms),
+      translate 600ms var(--ease-out) var(--delay, 0ms);
   }
   .landing-reveal[data-shown="true"] {
     opacity: 1;
     translate: none;
-    filter: none;
   }
 
   /* A link in the bar: its underline draws itself from the left. */
